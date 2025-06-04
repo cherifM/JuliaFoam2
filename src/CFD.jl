@@ -1,0 +1,20 @@
+# src/CFD.jl - Main module file
+module CFD
+
+# Re-export all submodules
+export Core, Numerics, Physics, Solvers, Utilities
+
+# Include all submodules
+include("Core/Core.jl")
+include("Numerics/Numerics.jl")
+include("Physics/Physics.jl")
+include("Solvers/Solvers.jl")
+include("Utilities/Utilities.jl")
+
+using .Core
+using .Numerics
+using .Physics
+using .Solvers
+using .Utilities
+
+end # module CFD
