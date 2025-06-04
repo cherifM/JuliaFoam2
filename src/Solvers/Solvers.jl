@@ -7,13 +7,19 @@ export SIMPLE, PISO, PIMPLE
 export ForwardEuler, BackwardEuler, CrankNicolson, RungeKutta4
 
 # Include the comprehensive linear solvers
-include("LinearSolvers.jl")
+include("linearSolvers.jl")
 using .LinearSolvers
 
-using ..Core
+# Include incompressible flow solvers (like PISO)
+include("incompressibleSolvers.jl")
+using .IncompressibleSolvers
+
+import ..Core as CFDCore
+import ..Utilities as CFDUtilities
 using ..Numerics
 using ..Physics
 using LinearAlgebra
+using Printf
 using SparseArrays
 using MPI
 using CUDA
@@ -36,10 +42,10 @@ function assemble_system(fvm_matrix::Numerics.fvm.FvMatrix)
 end
 
 # Matrix-free operator for FVM systems
-struct FVMOperator{M<:Core.AbstractMesh, S<:Numerics.AbstractScheme}
+struct FVMOperator{M<:CFDCore.AbstractMesh, S<:Numerics.AbstractScheme}
     mesh::M
     scheme::S
-    boundary_conditions::Dict{String, Core.AbstractBoundaryCondition}
+    boundary_conditions::Dict{String, CFDCore.AbstractBoundaryCondition}
 end
 
 function (op::FVMOperator)(y::Vector{T}, x::Vector{T}) where T
@@ -95,7 +101,7 @@ struct SIMPLE <: AbstractCoupledSolver
 end
 
 function solve!(solver::SIMPLE, 
-                U::Core.VectorField, p::Core.ScalarField, 
+                U::CFDCore.VectorField, p::CFDCore.ScalarField, 
                 model::Physics.Incompressible,
                 Δt::Float64)
 
@@ -164,7 +170,7 @@ function solve!(solver::SIMPLE,
     # Pressure correction loop
     for nonOrth in 1:solver.nNonOrthogonalCorrectors
         # Assemble pressure equation
-        rAU = Core.ScalarField(:rAU, mesh, 1.0 ./ diag(UEqn.A))
+        rAU = CFDCore.ScalarField(:rAU, mesh, 1.0 ./ diag(UEqn.A))
         pEqn = Physics.pressure_correction_equation(model, U, p, rAU, Δt)
         
         A_pressure, b_pressure = assemble_system(pEqn)
@@ -200,6 +206,50 @@ struct PISO <: AbstractCoupledSolver
     end
 end
 
+function solve!(solver::PISO, 
+                U::CFDCore.VectorField, p::CFDCore.ScalarField, 
+                model::Physics.Incompressible,
+                Δt::Float64)
+    
+    mesh = U.mesh
+    rho = model.rho
+    nu = model.nu
+
+    # Create or get the face flux field (volumetric flux: U_f ⋅ S_f_vec)
+    # Initialize with zeros, or from U if a first guess is needed by solve_piso_step!
+    # Assuming ScalarField can represent face data by convention if data array matches num_faces.
+    num_faces = length(mesh.faces)
+    phi_face_flux_data = zeros(Float64, num_faces)
+    # Boundary conditions for phi_face_flux are typically not directly set like cell fields;
+    # they are a result of U and p. So, an empty BC dict.
+    phi_face_flux = CFDCore.ScalarField(:phi_vol_flux, mesh, phi_face_flux_data, Dict{String, CFDCore.AbstractBoundaryCondition}())
+
+    # Create PISO settings from the main PISO solver struct
+    piso_settings = IncompressibleSolvers.PISOSettings(
+        n_correctors=solver.nCorrectors,
+        n_non_orthogonal_correctors=solver.nNonOrthogonalCorrectors
+    )
+
+    # Call the detailed PISO step implementation
+    IncompressibleSolvers.solve_piso_step!(
+        U, p, phi_face_flux, 
+        rho, nu, Δt, 
+        mesh, 
+        solver.pressure_solver, 
+        piso_settings
+    )
+
+    # Update boundary conditions for U and p after the PISO step
+    # (solve_piso_step! currently does not handle BC updates internally for final fields)
+    # This assumes apply_boundary_conditions! exists and works for these field types.
+    # TODO: Ensure apply_boundary_conditions! is available and correctly implemented.
+    # apply_boundary_conditions!(U)
+    # apply_boundary_conditions!(p)
+
+    # For now, let's print a message indicating the call path
+    println("Called IncompressibleSolvers.solve_piso_step! from Solvers.PISO.solve!")
+end
+
 # ============================================================================
 # Parallel CFD Solver
 # ============================================================================
@@ -207,11 +257,11 @@ end
 struct ParallelCFDSolver{S<:AbstractCoupledSolver}
     local_solver::S
     comm::MPI.Comm
-    decomposition::Core.DomainDecomposition
+    decomposition::CFDUtilities.DomainDecomposition
 end
 
 function solve!(solver::ParallelCFDSolver,
-                U::Core.VectorField, p::Core.ScalarField,
+                U::CFDCore.VectorField, p::CFDCore.ScalarField,
                 model::Physics.AbstractFlowModel,
                 Δt::Float64)
     
@@ -244,14 +294,14 @@ function run_cavity_example()
     mesh = Utilities.read_mesh(mesh_reader, "cavity/constant/polyMesh")
     
     # Create fields
-    U = Core.VectorField(:U, mesh, zeros(Core.SVector{3,Float64}, length(mesh.cells)))
-    p = Core.ScalarField(:p, mesh, zeros(length(mesh.cells)))
+    U = CFDCore.VectorField(:U, mesh, zeros(CFDCore.SVector{3,Float64}, length(mesh.cells)))
+    p = CFDCore.ScalarField(:p, mesh, zeros(length(mesh.cells)))
     
     # Set boundary conditions
-    U.boundary_conditions["movingWall"] = Core.DirichletBC((x,y,z,t) -> Core.SVector(1.0, 0.0, 0.0))
-    U.boundary_conditions["fixedWalls"] = Core.DirichletBC((x,y,z,t) -> Core.SVector(0.0, 0.0, 0.0))
-    p.boundary_conditions["movingWall"] = Core.NeumannBC((x,y,z,t) -> 0.0)
-    p.boundary_conditions["fixedWalls"] = Core.NeumannBC((x,y,z,t) -> 0.0)
+    U.boundary_conditions["movingWall"] = CFDCore.DirichletBC((x,y,z,t) -> CFDCore.SVector(1.0, 0.0, 0.0))
+    U.boundary_conditions["fixedWalls"] = CFDCore.DirichletBC((x,y,z,t) -> CFDCore.SVector(0.0, 0.0, 0.0))
+    p.boundary_conditions["movingWall"] = CFDCore.NeumannBC((x,y,z,t) -> 0.0)
+    p.boundary_conditions["fixedWalls"] = CFDCore.NeumannBC((x,y,z,t) -> 0.0)
     
     # Physics model
     model = Physics.Incompressible(1.0, 0.01)  # ρ=1, ν=0.01 (Re=100)
@@ -264,8 +314,8 @@ function run_cavity_example()
         println("Running with $(MPI.Comm_size(MPI.COMM_WORLD)) MPI ranks")
         
         # Domain decomposition
-        decomp = Utilities.DomainDecomposition(:metis, MPI.Comm_size(MPI.COMM_WORLD))
-        local_mesh = Utilities.decompose_mesh(mesh, decomp)
+        decomp = CFDUtilities.DomainDecomposition(:metis, MPI.Comm_size(MPI.COMM_WORLD))
+        local_mesh = CFDUtilities.decompose_mesh(mesh, decomp)
         
         # Create distributed solver
         pressure_solver = ParallelAMG(MPI.COMM_WORLD)
@@ -279,8 +329,8 @@ function run_cavity_example()
         println("Running on GPU")
         
         # Transfer to GPU
-        U_gpu = Core.VectorField(:U, mesh, CuArray(U.data))
-        p_gpu = Core.ScalarField(:p, mesh, CuArray(p.data))
+        U_gpu = CFDCore.VectorField(:U, mesh, CuArray(U.data))
+        p_gpu = CFDCore.ScalarField(:p, mesh, CuArray(p.data))
         
         # GPU solvers
         solver = SIMPLE(
@@ -364,8 +414,8 @@ function run_les_example()
     mesh = create_channel_mesh(128, 64, 64)  # Channel flow mesh
     
     # Fields
-    U = Core.VectorField(:U, mesh, zeros(Core.SVector{3,Float64}, length(mesh.cells)))
-    p = Core.ScalarField(:p, mesh, zeros(length(mesh.cells)))
+    U = CFDCore.VectorField(:U, mesh, zeros(CFDCore.SVector{3,Float64}, length(mesh.cells)))
+    p = CFDCore.ScalarField(:p, mesh, zeros(length(mesh.cells)))
     
     # LES model
     turbulence = Physics.LES(:Dynamic)
@@ -534,7 +584,7 @@ function relax!(A::SparseMatrixCSC, α::Float64)
     end
 end
 
-function calculate_residuals(U::Core.VectorField, p::Core.ScalarField)
+function calculate_residuals(U::CFDCore.VectorField, p::CFDCore.ScalarField)
     # Simplified residual calculation
     return Dict(
         :U => norm(Numerics.fvc.div(U, Numerics.CentralDifferencing()).data),
@@ -542,9 +592,9 @@ function calculate_residuals(U::Core.VectorField, p::Core.ScalarField)
     )
 end
 
-function interpolate_to_faces(U::Core.VectorField, mesh::Core.AbstractMesh)
+function interpolate_to_faces(U::CFDCore.VectorField, mesh::CFDCore.AbstractMesh)
     # Simple linear interpolation to faces
-    face_velocities = Dict{Int, Core.SVector{3, Float64}}()
+    face_velocities = Dict{Int, CFDCore.SVector{3, Float64}}()
     
     for face in mesh.faces
         if face.neighbor > 0
@@ -559,7 +609,7 @@ function interpolate_to_faces(U::Core.VectorField, mesh::Core.AbstractMesh)
     return face_velocities
 end
 
-function correct_fluxes!(phi::Dict, p_correction::Vector, rAU::Core.ScalarField, mesh::Core.AbstractMesh)
+function correct_fluxes!(phi::Dict, p_correction::Vector, rAU::CFDCore.ScalarField, mesh::CFDCore.AbstractMesh)
     # Rhie-Chow interpolation for flux correction
     for face in mesh.faces
         if face.neighbor > 0
@@ -576,7 +626,7 @@ function correct_fluxes!(phi::Dict, p_correction::Vector, rAU::Core.ScalarField,
     end
 end
 
-function apply_boundary_conditions!(field::Core.Field)
+function apply_boundary_conditions!(field::CFDCore.Field)
     # Apply boundary conditions to field
     mesh = field.mesh
     
@@ -587,12 +637,12 @@ function apply_boundary_conditions!(field::Core.Field)
             face = mesh.faces[face_id]
             cell_id = face.owner
             
-            if bc isa Core.DirichletBC
+            if bc isa CFDCore.DirichletBC
                 # For Dirichlet, modify cell value (simplified)
                 x = mesh.cells[cell_id].center
                 t = 0.0  # Current time
                 field.data[cell_id] = bc.value(x[1], x[2], x[3], t)
-            elseif bc isa Core.NeumannBC
+            elseif bc isa CFDCore.NeumannBC
                 # For Neumann, modify gradient (simplified)
                 # Would need ghost cells or other treatment
             end
@@ -600,7 +650,7 @@ function apply_boundary_conditions!(field::Core.Field)
     end
 end
 
-function exchange_ghost_cells!(field::Core.Field, decomp::Core.DomainDecomposition, comm::MPI.Comm)
+function exchange_ghost_cells!(field::CFDCore.Field, decomp::CFDUtilities.DomainDecomposition, comm::MPI.Comm)
     # Exchange ghost cell values between MPI ranks
     rank = MPI.Comm_rank(comm)
     size = MPI.Comm_size(comm)
@@ -610,7 +660,7 @@ function exchange_ghost_cells!(field::Core.Field, decomp::Core.DomainDecompositi
     MPI.Barrier(comm)
 end
 
-function compute_sgs_viscosity(model::Physics.LES, U::Core.VectorField, mesh::Core.AbstractMesh)
+function compute_sgs_viscosity(model::Physics.LES, U::CFDCore.VectorField, mesh::CFDCore.AbstractMesh)
     # Compute subgrid-scale viscosity for LES
     νt = zeros(length(mesh.cells))
     

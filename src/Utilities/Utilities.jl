@@ -3,7 +3,7 @@ module Utilities
 
 export MeshReader, VTKWriter # ParallelIO was exported but not defined in plane.md
 export read_mesh, write_solution # write_field was exported but not defined
-export decompose_mesh # reconstruct_field was exported but not defined
+export decompose_mesh, DomainDecomposition # reconstruct_field was exported but not defined
 export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
 
 using ..Core
@@ -253,7 +253,7 @@ end
 
 # Post-processing utilities
 function calculate_forces(p_field::ScalarField{TF,NF,MeshT}, 
-                          U_field::VectorField{<:SVector{NF_Vec,TF_Vec},NF_VecM,MeshT_Vec}, 
+                          U_field::VectorField{TF_Vec, NF_Vec, MeshT_Vec}, 
                           patch_name::String, 
                           ρ::Float64, ν::Float64, 
                           reference_point::SVector{NF_Vec,TF_Vec} = zero(SVector{NF_Vec,TF_Vec})) where {TF,NF,MeshT, TF_Vec,NF_Vec,MeshT_Vec}

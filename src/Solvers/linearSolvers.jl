@@ -2,7 +2,7 @@
 module LinearSolvers
 
 export AbstractLinearSolver, AbstractPreconditioner
-export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG
+export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG, MatrixFreeOperator, apply!
 export JacobiPreconditioner, ILUPreconditioner, AMGPreconditioner
 export solve!, solve
 
@@ -36,7 +36,14 @@ struct JacobiPreconditioner{T} <: AbstractPreconditioner
 end
 
 function JacobiPreconditioner(A::SparseMatrixCSC)
-    JacobiPreconditioner(1.0 ./ diag(A))
+    JacobiPreconditioner( begin
+        d = diag(A)
+        inv_d = similar(d)
+        for i in eachindex(d)
+            inv_d[i] = (abs(d[i]) < sqrt(eps(eltype(d))) || !isfinite(d[i])) ? 1.0 : 1.0 / d[i]
+        end
+        Vector(inv_d)
+    end)
 end
 
 function apply!(y::Vector, P::JacobiPreconditioner, x::Vector)
@@ -45,48 +52,71 @@ function apply!(y::Vector, P::JacobiPreconditioner, x::Vector)
     end
 end
 
+function apply!(y::Vector{T}, P::JacobiPreconditioner{T}, x::Vector{T}) where T
+    y .= P.diag .* x
+end
+
 struct ILUPreconditioner{T} <: AbstractPreconditioner
     L::SparseMatrixCSC{T,Int}
     U::SparseMatrixCSC{T,Int}
 end
 
-function ILUPreconditioner(A::SparseMatrixCSC; droptol=1e-4)
-    n = size(A, 1)
-    L = spzeros(n, n)
-    U = spzeros(n, n)
-    
-    # Incomplete LU factorization
-    for i = 1:n
-        for k in nzrange(A, i)
-            j = A.rowval[k]
-            if j <= i
-                L[i,j] = A[k,j]
-                for p = 1:j-1
-                    if L[i,p] != 0 && U[p,j] != 0
-                        L[i,j] -= L[i,p] * U[p,j]
-                    end
-                end
-                if j < i
-                    L[i,j] /= U[j,j]
-                else
-                    U[i,i] = L[i,i]
-                end
-            else
-                U[i,j] = A[k,j]
-                for p = 1:i-1
-                    if L[i,p] != 0 && U[p,j] != 0
-                        U[i,j] -= L[i,p] * U[p,j]
+function ILUPreconditioner(A_orig::SparseMatrixCSC{T}; droptol=0.0) where T # droptol is not used in ILU(0)
+    A_factorized = copy(A_orig)
+    n = size(A_factorized, 1)
+
+    for k = 1:n # Pivot column/row index
+        akk = A_factorized[k,k]
+        if abs(akk) < sqrt(eps(real(T))) # Using real(T) for complex numbers, T for real
+            error("Zero or too small pivot encountered at ($k, $k) in ILU(0) factorization. Value: $akk")
+        end
+
+        # Compute L_ik factors (A_factorized[i,k]) for i > k
+        for i = (k+1):n 
+            if A_factorized[i,k] != 0 # If element A_ik exists in the original sparsity pattern
+                A_factorized[i,k] /= akk # L_ik = A_ik / A_kk, stored in place
+            end
+        end
+
+        # Update trailing submatrix A_ij = A_ij - L_ik * U_kj
+        # L_ik is A_factorized[i,k] (already computed and stored in place)
+        # U_kj is A_factorized[k,j] (original value in A_factorized, as k-th row is not modified by L factor computation for j>k)
+        for i = (k+1):n # Row index for L_ik
+            lik = A_factorized[i,k] # This is L_ik
+            if lik != 0 # If L_ik is non-zero (i.e., A_factorized[i,k] was in original pattern and updated)
+                for j = (k+1):n # Column index for U_kj and for A_ij to be updated
+                    ukj = A_factorized[k,j] # This is U_kj
+                    # For ILU(0), update A_factorized[i,j] only if it's in the original sparsity pattern.
+                    if ukj != 0 && A_factorized[i,j] != 0
+                        A_factorized[i,j] -= lik * ukj
                     end
                 end
             end
         end
     end
-    
-    # Apply drop tolerance
-    droptol!(L, droptol)
-    droptol!(U, droptol)
+
+    # Extract L and U matrices from the modified A_factorized matrix
+    # L is unit lower triangular (diagonal is 1s, strict lower part from A_factorized)
+    L = tril(A_factorized, -1) + SparseMatrixCSC{T,Int}(I, n, n)
+    # U is upper triangular (including the modified diagonal from A_factorized)
+    U = triu(A_factorized)
     
     return ILUPreconditioner(L, U)
+end
+
+function apply!(y::Vector{T}, P::ILUPreconditioner{T}, x::Vector{T}) where T
+    # Solve Lz = x (forward substitution)
+    # Solve Uy = z (backward substitution)
+    # For sparse L (unit lower) and U (upper):
+    # L is unit lower triangular part of LU factor (tril(LU, -1) + I)
+    # U is upper triangular part of LU factor (triu(LU))
+    # y .= P.U \ (P.L \ x) # This is for dense L, U. For sparse, need to use ldiv!
+    
+    # Assuming L is unit lower triangular and U is upper triangular
+    # Lz = x -> z = L \ x
+    ldiv!(y, UnitLowerTriangular(P.L), x) # z stored in y
+    # Uy = z -> y = U \ z
+    ldiv!(y, UpperTriangular(P.U), y) # final y
 end
 
 function apply!(y::Vector, P::ILUPreconditioner, x::Vector)
@@ -301,27 +331,44 @@ function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Not
         
         V = zeros(T, n, solver.restart + 1)
         H = zeros(T, solver.restart + 1, solver.restart)
+        cs = zeros(T, solver.restart) # Stores cosine of Givens rotations
+        sn = zeros(T, solver.restart) # Stores sine of Givens rotations
         
         V[:, 1] = r / β
-        s = zeros(T, solver.restart + 1)
+        s = zeros(T, solver.restart + 1) # Stores the RHS of the least squares system, transformed by Givens
         s[1] = β
         
         for j = 1:solver.restart
             # Apply preconditioner if available
             if solver.preconditioner !== nothing
-                w = similar(V[:, j])
-                apply!(w, solver.preconditioner, V[:, j])
-                w = A * w
+                w_prec_input = V[:, j]
+                w_prec_output = similar(w_prec_input) 
+                if solver.verbose && j == 1 && outer == 1 println("GMRES Debug: Applying preconditioner $(typeof(solver.preconditioner))") end
+                apply!(w_prec_output, solver.preconditioner, w_prec_input)
+                if solver.verbose && outer == 1 && j <= 3 # Print for first few iterations of first restart
+                    println("  GMRES iter $( (outer-1)*solver.restart + j ): ||V[:,j]|| = $(norm(w_prec_input)), ||M_inv*V[:,j]|| = $(norm(w_prec_output))")
+                end
+                w = A * w_prec_output
+                if solver.verbose && outer == 1 && j <= 3
+                    println("  GMRES iter $( (outer-1)*solver.restart + j ): ||A*M_inv*V[:,j]|| = $(norm(w))")
+                end
             else
-                w = A * V[:, j]
+                w_no_prec = V[:,j]
+                w = A * w_no_prec
+                if solver.verbose && outer == 1 && j <= 3
+                     println("  GMRES iter $( (outer-1)*solver.restart + j ): ||V[:,j]|| = $(norm(w_no_prec)), ||A*V[:,j]|| = $(norm(w)) (no preconditioner)")
+                end
             end
             
             # Arnoldi process
             for i = 1:j
                 H[i, j] = dot(w, V[:, i])
-                @turbo for k in eachindex(w)
-                    w[k] -= H[i, j] * V[k, i]
+                @turbo for k_idx in eachindex(w) # Renamed k to k_idx to avoid conflict if w is also named k
+                    w[k_idx] -= H[i, j] * V[k_idx, i]
                 end
+            end
+            if solver.verbose && outer == 1 && j <= 3
+                println("  GMRES iter $( (outer-1)*solver.restart + j ): H[1:$j,$j] = $(H[1:j,j]), ||w_ortho|| = $(norm(w))")
             end
             
             H[j+1, j] = norm(w)
@@ -330,58 +377,74 @@ function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Not
                 V[:, j+1] = w / H[j+1, j]
             end
             
-            # Apply Givens rotations
-            for i = 1:j-1
-                temp = H[i, j]
-                H[i, j] = H[i, i] / sqrt(H[i, i]^2 + H[i+1, i]^2) * temp +
-                          H[i+1, i] / sqrt(H[i, i]^2 + H[i+1, i]^2) * H[i+1, j]
-                H[i+1, j] = -H[i+1, i] / sqrt(H[i, i]^2 + H[i+1, i]^2) * temp +
-                            H[i, i] / sqrt(H[i, i]^2 + H[i+1, i]^2) * H[i+1, j]
+            # Apply previous Givens rotations to H[:,j]
+            for k = 1:j-1
+                temp_Hkj = H[k,j]
+                H[k,j]   = cs[k] * temp_Hkj + sn[k] * H[k+1,j]
+                H[k+1,j] = -sn[k] * temp_Hkj + cs[k] * H[k+1,j]
             end
-            
-            # New Givens rotation
-            if abs(H[j+1, j]) > eps(T)
-                r_norm = sqrt(H[j, j]^2 + H[j+1, j]^2)
-                c = H[j, j] / r_norm
-                s_rot = H[j+1, j] / r_norm
-                H[j, j] = r_norm
-                H[j+1, j] = 0
+
+            # Calculate and apply new Givens rotation for H[j,j] and H[j+1,j]
+            h_jj = H[j,j]
+            h_jplus1_j = H[j+1,j]
+
+            if abs(h_jplus1_j) > sqrt(eps(T)) # Check if H[j+1,j] needs to be zeroed
+                r_norm = hypot(h_jj, h_jplus1_j)
+                c_j = h_jj / r_norm
+                s_j = h_jplus1_j / r_norm
                 
-                temp = s[j]
-                s[j] = c * temp
-                s[j+1] = -s_rot * temp
+                cs[j] = c_j
+                sn[j] = s_j
+                
+                H[j,j] = r_norm # c_j * h_jj + s_j * h_jplus1_j
+                H[j+1,j] = zero(T) # -s_j * h_jj + c_j * h_jplus1_j (should be 0)
+                
+                # Apply to s
+                s_j_old = s[j]
+                s[j]   = c_j * s_j_old + s_j * s[j+1]
+                s[j+1] = -s_j * s_j_old + c_j * s[j+1]
+            else # H[j+1,j] is already (close to) zero
+                cs[j] = one(T)
+                sn[j] = zero(T)
+                # H[j,j] and s[j] remain as they are for this step's rotation part
+                # H[j+1,j] is already zero, s[j+1] carries part of the residual norm
             end
             
             res_norm = abs(s[j+1])
             push!(residual_history, res_norm)
             
-            if solver.verbose && ((outer-1)*solver.restart + j) % 10 == 0
-                println("GMRES iteration $((outer-1)*solver.restart + j): residual = $res_norm")
+            if solver.verbose && ((outer-1)*solver.restart + j) % 1 == 0 # Print more frequently for debugging
+                println("GMRES iteration $((outer-1)*solver.restart + j): res_norm_givens = $res_norm, s[j+1]=$(s[j+1])")
             end
             
             if res_norm < solver.tol
-                # Solve upper triangular system
+                # Solve H_j y_j = s_j for y_j
                 y = H[1:j, 1:j] \ s[1:j]
-                
-                # Update solution
-                for i = 1:j
-                    @turbo for k in eachindex(x)
-                        x[k] += y[i] * V[k, i]
-                    end
+                # Update solution x = x_0 + M_inv * (V_j y_j)
+                correction_krylov = V[:, 1:j] * y
+                if solver.preconditioner !== nothing
+                    true_correction = similar(correction_krylov)
+                    apply!(true_correction, solver.preconditioner, correction_krylov)
+                    x .+= true_correction
+                else
+                    x .+= correction_krylov # No preconditioner, M_inv is identity
                 end
-                
                 return SolverResult(x, true, (outer-1)*solver.restart + j, res_norm, residual_history)
             end
-        end
-        
-        # Solve upper triangular system
-        y = H[1:solver.restart, 1:solver.restart] \ s[1:solver.restart]
-        
-        # Update solution
-        for i = 1:solver.restart
-            @turbo for k in eachindex(x)
-                x[k] += y[i] * V[k, i]
-            end
+        end # End of inner j-loop (Arnoldi/Givens)
+
+        # At the end of the restart cycle (j == solver.restart), solve H_m y_m = s_m
+        # H is (m+1) x m, but we solve with H[1:m, 1:m] which is upper triangular after Givens.
+        m = solver.restart
+        y = H[1:m, 1:m] \ s[1:m]
+        # Update solution x = x_0 + M_inv * (V_m y_m)
+        correction_krylov = V[:, 1:m] * y
+        if solver.preconditioner !== nothing
+            true_correction = similar(correction_krylov)
+            apply!(true_correction, solver.preconditioner, correction_krylov)
+            x .+= true_correction
+        else
+            x .+= correction_krylov # No preconditioner, M_inv is identity
         end
     end
     
@@ -570,7 +633,7 @@ function setup_amg(solver::AMG, A::SparseMatrixCSC{T}) where T
         # Coarsen
         C, F = classical_coarsening(current_A)
         P = build_interpolation(current_A, C, F)
-        R = P'  # Restriction is transpose of prolongation
+        R = SparseMatrixCSC(P')  # Restriction is transpose of prolongation
         
         # Galerkin coarsening: A_coarse = R * A * P
         A_coarse = R * current_A * P
@@ -705,4 +768,84 @@ function smooth!(x::Vector{T}, b::Vector{T}, op::MatrixFreeOperator, smoother::M
 end
 
 # Setup matrix-free hierarchy
-function setup_matrix_free_amg
+function setup_matrix_free_amg()
+    # Placeholder for matrix-free AMG setup
+    # TODO: Implement this function
+    return nothing
+end
+
+
+function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0::Union{Nothing,Vector{T},Function}=nothing, get_diag_func::Union{Nothing,Function}=nothing) where T
+    n = length(b)
+    x = if isa(x0, AbstractVector)
+        copy(x0)
+    elseif isa(x0, Function) && length(methods(x0, (typeof(b),))) > 0 && methods(x0, (typeof(b),))[1].nargs == 2
+        try
+            potential_x = x0(b)
+            isa(potential_x, AbstractVector) ? potential_x : zeros(T, n)
+        catch e
+            if solver.verbose println("MatrixFreeAMG: x0 function call failed ($e), defaulting to zeros.") end
+            zeros(T, n)
+        end
+    else
+        zeros(T, n)
+    end
+
+    residual_history = T[]
+    r_vec = similar(b) # To store A_op*x or residual
+
+    if solver.smoother_type != :jacobi
+        error("MatrixFreeAMG currently only supports :jacobi smoother type.")
+    end
+
+    if get_diag_func === nothing
+        error("MatrixFreeAMG with Jacobi smoother requires get_diag_func to be provided.")
+    end
+
+    diag_A = get_diag_func(A_op)
+    if length(diag_A) != n
+        error("Diagonal returned by get_diag_func has incorrect length.")
+    end
+
+    diag_inv = similar(diag_A)
+    for i in eachindex(diag_A)
+        val = diag_A[i]
+        diag_inv[i] = (abs(val) < sqrt(eps(real(T))) || !isfinite(val)) ? one(T) : one(T) / val
+    end
+
+    jacobi_smoother = MatrixFreeJacobi(diag_inv, solver.n_smooth)
+
+    for iter = 1:solver.maxiter
+        # Apply smoother (e.g., n_smooth iterations of Jacobi)
+        smooth!(x, b, A_op, jacobi_smoother)
+
+        # Calculate residual: r = b - A*x
+        A_op.apply(r_vec, x) # r_vec = A_op*x
+        @turbo for i in eachindex(b)
+            r_vec[i] = b[i] - r_vec[i]
+        end
+        res_norm = norm(r_vec)
+        push!(residual_history, res_norm)
+
+        if solver.verbose
+            println("MatrixFreeAMG iteration $iter: residual = $res_norm")
+        end
+
+        if res_norm < solver.tol
+            return SolverResult(x, true, iter, res_norm, residual_history)
+        end
+    end
+
+    # Calculate final residual if not converged within maxiter
+    A_op.apply(r_vec, x)
+    @turbo for i in eachindex(b)
+        r_vec[i] = b[i] - r_vec[i]
+    end
+    final_res_norm = norm(r_vec)
+    if solver.verbose
+         println("MatrixFreeAMG: Did not converge in $(solver.maxiter) iterations. Final residual: $final_res_norm")
+    end
+    return SolverResult(x, false, solver.maxiter, final_res_norm, residual_history)
+end
+
+end # module LinearSolvers

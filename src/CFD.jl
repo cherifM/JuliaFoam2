@@ -8,8 +8,8 @@ export Core, Numerics, Physics, Solvers, Utilities
 include("Core/Core.jl")
 include("Numerics/Numerics.jl")
 include("Physics/Physics.jl")
-include("Solvers/Solvers.jl")
 include("Utilities/Utilities.jl")
+include("Solvers/Solvers.jl")
 
 using .Core
 using .Numerics
