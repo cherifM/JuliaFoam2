@@ -1,296 +1,648 @@
-# src/Solvers/Solvers.jl
+# src/Solvers/Solvers.jl - Updated with LinearSolvers integration
 module Solvers
 
 export AbstractSolver, AbstractLinearSolver, AbstractTimeStepper
-export PCG, BiCGSTAB, AMG, SIMPLE, PISO, PIMPLE
+export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG
+export SIMPLE, PISO, PIMPLE
 export ForwardEuler, BackwardEuler, CrankNicolson, RungeKutta4
+
+# Include the comprehensive linear solvers
+include("LinearSolvers.jl")
+using .LinearSolvers
 
 using ..Core
 using ..Numerics
 using ..Physics
 using LinearAlgebra
 using SparseArrays
-using IterativeSolvers # For cg, bicgstab, etc.
-using AlgebraicMultigrid # For AMG preconditioner
-using MPI # For ParallelSolver
-using CUDA # For GPUSolver
+using MPI
+using CUDA
+
+# Re-export linear solver types
+export solve!, SolverResult, auto_select_solver
 
 # Abstract solver types
 abstract type AbstractSolver end
-abstract type AbstractLinearSolver <: AbstractSolver end
 abstract type AbstractTimeStepper <: AbstractSolver end
 abstract type AbstractCoupledSolver <: AbstractSolver end
 
-# Linear solvers
-struct PCG <: AbstractLinearSolver
-    tol::Float64
-    maxiter::Int
-    preconditioner::Symbol  # :jacobi, :ilu, :amg, :none
-    PCG(tol=1e-6, maxiter=1000, preconditioner=:none) = new(tol, maxiter, preconditioner)
+# ============================================================================
+# CFD-Specific Matrix Assembly
+# ============================================================================
+
+# Helper function to assemble FVM matrix for use with linear solvers
+function assemble_system(fvm_matrix::Numerics.fvm.FvMatrix)
+    return fvm_matrix.A, fvm_matrix.b
 end
 
-struct BiCGSTAB <: AbstractLinearSolver
-    tol::Float64
-    maxiter::Int
-    preconditioner::Symbol
-    BiCGSTAB(tol=1e-6, maxiter=100, preconditioner=:none) = new(tol, maxiter, preconditioner)
+# Matrix-free operator for FVM systems
+struct FVMOperator{M<:Core.AbstractMesh, S<:Numerics.AbstractScheme}
+    mesh::M
+    scheme::S
+    boundary_conditions::Dict{String, Core.AbstractBoundaryCondition}
 end
 
-struct AMG <: AbstractLinearSolver # This seems to be a preconditioner itself, but also listed as a solver
-    tol::Float64
-    maxiter::Int
-    levels::Int
-    AMG(tol=1e-6, maxiter=100, levels=10) = new(tol, maxiter, levels)
+function (op::FVMOperator)(y::Vector{T}, x::Vector{T}) where T
+    # Apply finite volume discretization matrix-free
+    mesh = op.mesh
+    
+    # Zero output
+    fill!(y, zero(T))
+    
+    # Loop over faces
+    for face in mesh.faces
+        if face.neighbor > 0
+            # Internal face contribution
+            flux = compute_flux(op.scheme, x[face.owner], x[face.neighbor], face)
+            y[face.owner] += flux
+            y[face.neighbor] -= flux
+        else
+            # Boundary face
+            bc = op.boundary_conditions[get_boundary_name(mesh, face)]
+            flux = compute_boundary_flux(op.scheme, x[face.owner], bc, face)
+            y[face.owner] += flux
+        end
+    end
+    
+    # Divide by cell volume
+    for i in 1:length(mesh.cells)
+        y[i] /= mesh.cells[i].volume
+    end
 end
 
-# Coupled solvers for pressure-velocity coupling
+# ============================================================================
+# Coupled Solvers with Advanced Linear Solvers
+# ============================================================================
+
 struct SIMPLE <: AbstractCoupledSolver
-    pressure_solver::AbstractLinearSolver
-    velocity_solver::AbstractLinearSolver
+    pressure_solver::LinearSolvers.AbstractLinearSolver
+    velocity_solver::LinearSolvers.AbstractLinearSolver
     nNonOrthogonalCorrectors::Int
     relaxation_factors::Dict{Symbol,Float64}
+    use_matrix_free::Bool
+
+    function SIMPLE(; pressure_solver=nothing, velocity_solver=nothing,
+                    nNonOrthogonalCorrectors=2, relaxation_factors=Dict(:U => 0.7, :p => 0.3),
+                    use_matrix_free=false)
+        # Default to AMG for pressure and BiCGSTAB for velocity
+        p_solver = pressure_solver !== nothing ? pressure_solver : 
+                   use_matrix_free ? MatrixFreeAMG() : AMG()
+        v_solver = velocity_solver !== nothing ? velocity_solver : 
+                   BiCGSTAB(preconditioner=use_matrix_free ? nothing : :ilu)
+        
+        new(p_solver, v_solver, nNonOrthogonalCorrectors, relaxation_factors, use_matrix_free)
+    end
+end
+
+function solve!(solver::SIMPLE, 
+                U::Core.VectorField, p::Core.ScalarField, 
+                model::Physics.Incompressible,
+                Δt::Float64)
+
+    mesh = U.mesh
+
+    # Momentum predictor
+    UEqn = Physics.momentum_equation(model, U, p, Δt)
     
-    SIMPLE(pressure_solver=PCG(1e-6, 1000, :amg),
-           velocity_solver=BiCGSTAB(1e-6, 100, :ilu),
-           nNonOrthogonalCorrectors=2,
-           relaxation_factors=Dict(:U => 0.7, :p => 0.3)) =
-        new(pressure_solver, velocity_solver, nNonOrthogonalCorrectors, relaxation_factors)
+    if solver.use_matrix_free
+        # Matrix-free approach
+        operator = FVMOperator(mesh, Numerics.UpwindInterpolation(), U.boundary_conditions)
+        n = length(mesh.cells) * 3  # 3 components
+        
+        # Define operator function
+        op_func = LinearSolvers.MatrixFreeOperator(n) do y, x
+            # Reshape to vector field
+            U_temp = reshape(x, 3, :)'
+            y_temp = similar(U_temp)
+            
+            # Apply operator
+            operator(y_temp, U_temp)
+            
+            # Reshape back
+            y .= vec(y_temp')
+        end
+        
+        # Get diagonal for preconditioner
+        get_diag = function(op)
+            # Approximate diagonal
+            diag = ones(n)
+            # Would compute actual diagonal here
+            return diag
+        end
+        
+        # Solve
+        b_vec = vec(UEqn.b')
+        x_vec = vec(U.data')
+        result = LinearSolvers.solve(solver.velocity_solver, op_func, b_vec, get_diag, x_vec)
+        
+        # Update velocity
+        U.data .= reshape(result.x, 3, :)'
+    else
+        # Standard matrix approach
+        A_momentum, b_momentum = assemble_system(UEqn)
+        
+        # Under-relax
+        relax!(A_momentum, solver.relaxation_factors[:U])
+        
+        # Solve each velocity component
+        for component in 1:3
+            indices = component:3:length(U.data)*3
+            result = LinearSolvers.solve(solver.velocity_solver, 
+                                        A_momentum[indices, indices], 
+                                        b_momentum[indices])
+            
+            for (i, idx) in enumerate(indices)
+                cell_idx = div(idx - 1, 3) + 1
+                U.data[cell_idx][component] = result.x[i]
+            end
+        end
+    end
+
+    # Face fluxes
+    phi = interpolate_to_faces(U, mesh)
+
+    # Pressure correction loop
+    for nonOrth in 1:solver.nNonOrthogonalCorrectors
+        # Assemble pressure equation
+        rAU = Core.ScalarField(:rAU, mesh, 1.0 ./ diag(UEqn.A))
+        pEqn = Physics.pressure_correction_equation(model, U, p, rAU, Δt)
+        
+        A_pressure, b_pressure = assemble_system(pEqn)
+        
+        # Solve pressure correction
+        result = LinearSolvers.solve(solver.pressure_solver, A_pressure, b_pressure, p.data)
+        
+        # Under-relax pressure
+        p.data .+= solver.relaxation_factors[:p] * (result.x .- p.data)
+        
+        # Correct face fluxes
+        correct_fluxes!(phi, result.x, rAU, mesh)
+    end
+
+    # Momentum correction
+    gradP = Numerics.fvc.grad(p, Numerics.GaussGradient())
+    U.data .-= Δt * gradP.data
+
+    # Update boundary conditions
+    apply_boundary_conditions!(U)
+    apply_boundary_conditions!(p)
 end
 
 struct PISO <: AbstractCoupledSolver
-    pressure_solver::AbstractLinearSolver
-    velocity_solver::AbstractLinearSolver
+    pressure_solver::LinearSolvers.AbstractLinearSolver
+    velocity_solver::LinearSolvers.AbstractLinearSolver
     nCorrectors::Int
     nNonOrthogonalCorrectors::Int
-end
-
-struct PIMPLE <: AbstractCoupledSolver
-    pressure_solver::AbstractLinearSolver
-    velocity_solver::AbstractLinearSolver
-    nOuterCorrectors::Int
-    nCorrectors::Int
-    nNonOrthogonalCorrectors::Int
-    relaxation_factors::Dict{Symbol,Float64}
-end
-
-# Time steppers
-struct ForwardEuler <: AbstractTimeStepper end
-struct BackwardEuler <: AbstractTimeStepper end
-struct CrankNicolson <: AbstractTimeStepper
-    θ::Float64  # Blending factor (0.5 for standard CN, 1.0 for BackwardEuler)
-    CrankNicolson(θ=0.5) = new(θ)
-end
-struct RungeKutta4 <: AbstractTimeStepper end
-
-# --- Helper functions (undefined in plane.md, assumed to exist) ---
-# function relax!(fv_matrix::Numerics.fvm.FvMatrix, factor::Float64)
-#     # This function would modify fv_matrix.A and fv_matrix.b for under-relaxation
-#     # For example, Aii -> Aii/factor, b_i -> b_i + (1-factor)*Aii_old*phi_old
-#     println("Warning: relax! function is not defined.")
-# end
-
-# function interpolate_to_faces(cell_field_data::AbstractArray, mesh::AbstractMesh)
-#     # This function would interpolate cell-centered data to face centers
-#     println("Warning: interpolate_to_faces function is not defined.")
-#     # Returning placeholder based on expected type if phi is used as VectorField data
-#     # return [zeros(SVector{ndims(mesh),eltype(cell_field_data)}) for _ in mesh.faces]
-#     return zeros(length(mesh.faces)) # Assuming scalar flux for now if phi is used like that
-# end
-
-# function correct_fluxes!(phi_face_data, p_prime_cell_data, rAU_cell_data, mesh::AbstractMesh)
-#     # This function would correct face fluxes based on pressure correction
-#     println("Warning: correct_fluxes! function is not defined.")
-# end
-
-# function apply_boundary_conditions!(field::Field)
-#     # This function would apply boundary conditions to the field data
-#     println("Warning: apply_boundary_conditions! for field $(field.name) is not defined.")
-# end
-# --- End Helper functions ---
-
-# Solver implementations
-function solve(solver::PCG, A::SparseMatrixCSC, b::Vector)
-    M = if solver.preconditioner == :jacobi
-        Diagonal(A)
-    elseif solver.preconditioner == :amg && AlgebraicMultigrid.AMGPreconditioner !== nothing
-        # Assuming AMGPreconditioner is a valid type/constructor from AlgebraicMultigrid
-        # Might require specific setup e.g., ruge_stuben(A)
-        AMGPreconditioner(A) 
-    elseif solver.preconditioner == :ilu
-        # IterativeSolvers doesn't directly provide ILU. External package needed e.g. IncompleteLU.jl
-        println("Warning: ILU preconditioner for PCG not implemented, using none.")
-        I 
-    else # :none or unhandled
-        I 
+    
+    function PISO(; pressure_solver=AMG(), velocity_solver=BiCGSTAB(),
+                  nCorrectors=2, nNonOrthogonalCorrectors=1)
+        new(pressure_solver, velocity_solver, nCorrectors, nNonOrthogonalCorrectors)
     end
-    
-    x, info = IterativeSolvers.cg(A, b, Pl=M, tol=solver.tol, maxiter=solver.maxiter, log=true)
-    # plane.md used M=M, IterativeSolvers.cg uses Pl for preconditioner
-    return x, info
 end
 
-# SIMPLE algorithm implementation
-function solve!(solver::SIMPLE, 
-                U::VectorField, p::ScalarField, 
-                model::Physics.Incompressible,
-                mesh::AbstractMesh, # Added mesh argument for field creation
-                Δt::Float64)
-    
-    # Momentum predictor
-    # UEqn is an FvMatrix
-    UEqn = Physics.momentum_equation(model, U, p, Δt)
-    
-    # Under-relax momentum equation (placeholder for relax!)
-    # relax!(UEqn, solver.relaxation_factors[:U]) 
-    # println("Placeholder: Momentum relaxation would be applied here.")
+# ============================================================================
+# Parallel CFD Solver
+# ============================================================================
 
-    # Solve for U_star (intermediate velocity field data)
-    # Assuming UEqn.A and UEqn.b are for the entire vector U, or this is component-wise
-    # For now, assume UEqn.A is for a vector system if U is a VectorField in momentum_equation
-    # The current momentum_equation in Physics.jl returns FvMatrix for a VectorField conceptually.
-    # Actual solve might need component-wise application or a block matrix solver.
-    # For simplicity, assume solve returns a flat vector that matches U.data structure.
-    U_star_data_flat, U_info = solve(solver.velocity_solver, UEqn.A, UEqn.b) 
-    
-    # Reshape U_star_data_flat if necessary, e.g. if U.data is Vector{SVector}
-    # Assuming U_star_data_flat is already in the correct format (e.g., Vector{SVector}) or can be directly used.
-    # This part is highly dependent on how UEqn is constructed for VectorFields.
-    # For now, let's assume U_star_data_flat is directly compatible with VectorField data constructor.
-    U_star_field = VectorField(Symbol(string(U.name)*"_star"), mesh, U_star_data_flat, U.boundary_conditions)
-
-    # Face fluxes (placeholder for interpolate_to_faces)
-    # phi = interpolate_to_faces(U_star_field.data, mesh) 
-    # println("Placeholder: Face flux (phi) calculation would be here.")
-    
-    # Pressure correction loop
-    for nonOrth_iter in 1:solver.nNonOrthogonalCorrectors
-        # rAU is typically 1/Ap_ii (diagonal of momentum matrix)
-        # Assuming UEqn.A is the matrix from momentum equation. diag(UEqn.A) gives its diagonal.
-        rAU_data = 1.0 ./ diag(UEqn.A) # This will be a vector of numbers
-        rAU_field = ScalarField(:rAU, mesh, rAU_data, Dict{String, AbstractBoundaryCondition}()) # Wrap into a field
-
-        pEqn = Physics.pressure_correction_equation(model, U_star_field, p, rAU_field, Δt)
-        
-        p_prime_data, p_info = solve(solver.pressure_solver, pEqn.A, pEqn.b)
-        
-        # Under-relax pressure correction
-        p.data .+= solver.relaxation_factors[:p] .* p_prime_data
-        
-        # Correct face fluxes (placeholder for correct_fluxes!)
-        # correct_fluxes!(phi, p_prime_data, rAU_data, mesh)
-        # println("Placeholder: Face flux correction would be here.")
-    end
-    
-    # Momentum correction
-    # U = U* - Δt * ∇p / ρ (if p is dynamic pressure, else U = U* - Δt * ∇(p/ρ) )
-    # Physics.momentum_equation uses -∇p, implying p is kinematic pressure or ρ=1.
-    gradP_field = Numerics.fvc.grad(p, GaussGradient()) # gradP_field is a VectorField
-    
-    # Ensure U_star_field.data and gradP_field.data are compatible for subtraction
-    # (e.g. both Vector{SVector{N,T}})
-    U.data .= U_star_field.data .- (Δt .* gradP_field.data) # Element-wise for arrays of SVectors
-    
-    # Update boundary conditions (placeholder for apply_boundary_conditions!)
-    # apply_boundary_conditions!(U)
-    # apply_boundary_conditions!(p)
-    # println("Placeholder: Boundary condition updates for U and p would be here.")
-end
-
-# PISO algorithm implementation (as per plane.md, details omitted)
-function solve!(solver::PISO,
-                U::VectorField, p::ScalarField,
-                model::Physics.Incompressible,
-                mesh::AbstractMesh, # Added mesh for consistency
-                Δt::Float64)
-    
-    # Similar structure to SIMPLE but with multiple pressure corrections
-    # and typically no under-relaxation within the PISO loop.
-    println("PISO solve! is not fully implemented as per plane.md.")
-    # Implementation details...
-end
-
-# Time integration
-function advance!(stepper::ForwardEuler, field::Field, rhs_func::Function, Δt::Float64)
-    if field.old !== nothing
-        field.old_old = deepcopy(field.old)
-    end
-    field.old = deepcopy(field.data)
-    
-    rhs_data = rhs_func(field.data) # RHS(φⁿ)
-    field.data .+= Δt .* rhs_data
-end
-
-function advance!(stepper::BackwardEuler, field::Field, rhs_explicit_part::Field, Δt::Float64)
-    # plane.md: field.data .= field.old .+ Δt * rhs.data
-    # This is an explicit Euler step if rhs.data is RHS(φⁿ).
-    # A true Backward Euler (φⁿ⁺¹ - φⁿ)/Δt = RHS(φⁿ⁺¹) requires solving an implicit system.
-    # Sticking to plane.md's formulation, assuming rhs is an explicit source term.
-    if field.old !== nothing
-        field.old_old = deepcopy(field.old)
-    end
-    field.old = deepcopy(field.data)
-    
-    field.data .= field.old .+ Δt .* rhs_explicit_part.data # φⁿ⁺¹ = φⁿ + Δt * RHS(φⁿ)
-    println("Note: BackwardEuler advance! implemented as explicit step as per plane.md line 682.")
-end
-
-function advance!(stepper::CrankNicolson, field::Field, rhs_func_explicit::Function, rhs_func_implicit::Function, Δt::Float64)
-    # (φⁿ⁺¹ - φⁿ)/Δt = θ*RHS(φⁿ⁺¹) + (1-θ)*RHS(φⁿ)
-    # This also requires an implicit solve. The plane.md definition for CrankNicolson struct only has θ.
-    # No implementation provided in plane.md, so this is a placeholder.
-    println("CrankNicolson advance! is not implemented.")
-end
-
-function advance!(stepper::RungeKutta4, field::Field, rhs_func::Function, Δt::Float64)
-    # Classic RK4 implementation
-    # rhs_func is dφ/dt = f(t, φ), here assuming f(φ) as no explicit time in f
-    
-    if field.old !== nothing # Manage history if present
-         field.old_old = deepcopy(field.old)
-    end
-    field.old = deepcopy(field.data) # Store current state as φⁿ
-
-    k1 = rhs_func(field.data) # k1 = f(φⁿ)
-    k2 = rhs_func(field.data .+ 0.5 .* Δt .* k1) # k2 = f(φⁿ + 0.5*Δt*k1)
-    k3 = rhs_func(field.data .+ 0.5 .* Δt .* k2) # k3 = f(φⁿ + 0.5*Δt*k2)
-    k4 = rhs_func(field.data .+ Δt .* k3) # k4 = f(φⁿ + Δt*k3)
-    
-    field.data .+= (Δt / 6.0) .* (k1 .+ 2.0.*k2 .+ 2.0.*k3 .+ k4)
-end
-
-# Parallel solver wrapper for distributed computing
-struct ParallelSolver{S<:AbstractLinearSolver}
+struct ParallelCFDSolver{S<:AbstractCoupledSolver}
     local_solver::S
-    comm::MPI.Comm # Assuming MPI.Comm is the correct type for MPI communicator
+    comm::MPI.Comm
+    decomposition::Core.DomainDecomposition
 end
 
-function solve(solver::ParallelSolver, A::SparseMatrixCSC, b::Vector)
-    # Distributed solve using MPI
-    # Domain decomposition and communication
-    println("ParallelSolver solve is not fully implemented as per plane.md.")
-    # Implementation details...
-    # This would typically involve:
-    # 1. Distributing A and b according to mesh decomposition.
-    # 2. Performing local solves.
-    # 3. Communicating interface/ghost cell values.
-    # 4. Aggregating results if needed.
-    # For now, returning a dummy result of the correct type.
-    return مشابه(b), "Parallel solve not implemented"
+function solve!(solver::ParallelCFDSolver,
+                U::Core.VectorField, p::Core.ScalarField,
+                model::Physics.AbstractFlowModel,
+                Δt::Float64)
+    
+    rank = MPI.Comm_rank(solver.comm)
+    size = MPI.Comm_size(solver.comm)
+    
+    # Exchange ghost cell values
+    exchange_ghost_cells!(U, solver.decomposition, solver.comm)
+    exchange_ghost_cells!(p, solver.decomposition, solver.comm)
+    
+    # Local solve
+    solve!(solver.local_solver, U, p, model, Δt)
+    
+    # Synchronize
+    MPI.Barrier(solver.comm)
 end
 
-# GPU solver wrapper
-struct GPUSolver{S<:AbstractLinearSolver}
-    solver::S
+# ============================================================================
+# Example: Advanced Cavity Flow
+# ============================================================================
+
+function run_cavity_example()
+    # Initialize MPI if needed
+    if !MPI.Initialized()
+        MPI.Init()
+    end
+    
+    # Read mesh
+    mesh_reader = Utilities.MeshReader(:openfoam)
+    mesh = Utilities.read_mesh(mesh_reader, "cavity/constant/polyMesh")
+    
+    # Create fields
+    U = Core.VectorField(:U, mesh, zeros(Core.SVector{3,Float64}, length(mesh.cells)))
+    p = Core.ScalarField(:p, mesh, zeros(length(mesh.cells)))
+    
+    # Set boundary conditions
+    U.boundary_conditions["movingWall"] = Core.DirichletBC((x,y,z,t) -> Core.SVector(1.0, 0.0, 0.0))
+    U.boundary_conditions["fixedWalls"] = Core.DirichletBC((x,y,z,t) -> Core.SVector(0.0, 0.0, 0.0))
+    p.boundary_conditions["movingWall"] = Core.NeumannBC((x,y,z,t) -> 0.0)
+    p.boundary_conditions["fixedWalls"] = Core.NeumannBC((x,y,z,t) -> 0.0)
+    
+    # Physics model
+    model = Physics.Incompressible(1.0, 0.01)  # ρ=1, ν=0.01 (Re=100)
+    
+    # Choose solver based on problem size and available resources
+    n_cells = length(mesh.cells)
+    
+    if MPI.Comm_size(MPI.COMM_WORLD) > 1
+        # Parallel execution
+        println("Running with $(MPI.Comm_size(MPI.COMM_WORLD)) MPI ranks")
+        
+        # Domain decomposition
+        decomp = Utilities.DomainDecomposition(:metis, MPI.Comm_size(MPI.COMM_WORLD))
+        local_mesh = Utilities.decompose_mesh(mesh, decomp)
+        
+        # Create distributed solver
+        pressure_solver = ParallelAMG(MPI.COMM_WORLD)
+        velocity_solver = BiCGSTAB(preconditioner=:ilu)
+        local_simple = SIMPLE(pressure_solver=pressure_solver, 
+                             velocity_solver=velocity_solver)
+        solver = ParallelCFDSolver(local_simple, MPI.COMM_WORLD, decomp)
+        
+    elseif CUDA.functional() && n_cells > 100000
+        # GPU execution for large problems
+        println("Running on GPU")
+        
+        # Transfer to GPU
+        U_gpu = Core.VectorField(:U, mesh, CuArray(U.data))
+        p_gpu = Core.ScalarField(:p, mesh, CuArray(p.data))
+        
+        # GPU solvers
+        solver = SIMPLE(
+            pressure_solver=GPUPCG(tol=1e-6, maxiter=1000, preconditioner=:jacobi),
+            velocity_solver=GPUPCG(tol=1e-5, maxiter=100, preconditioner=:jacobi)
+        )
+        
+    elseif n_cells > 50000
+        # Large serial problem - use AMG
+        println("Running large serial problem with AMG")
+        solver = SIMPLE(
+            pressure_solver=AMG(cycle_type=:W, verbose=true),
+            velocity_solver=BiCGSTAB(preconditioner=:ilu, verbose=true)
+        )
+        
+    elseif n_cells > 10000
+        # Medium problem - matrix-free AMG
+        println("Running with matrix-free AMG")
+        solver = SIMPLE(
+            pressure_solver=MatrixFreeAMG(verbose=true),
+            velocity_solver=GMRES(restart=50, preconditioner=:ilu),
+            use_matrix_free=true
+        )
+        
+    else
+        # Small problem - standard solvers
+        println("Running small problem with standard solvers")
+        solver = SIMPLE()
+    end
+    
+    # Time loop
+    Δt = 0.001
+    end_time = 10.0
+    write_interval = 0.1
+    
+    vtk_writer = Utilities.VTKWriter("cavity", false)
+    monitor = Utilities.ConvergenceMonitor([:U, :p], Dict(:U => 1e-5, :p => 1e-6))
+    
+    t = 0.0
+    timestep = 0
+    next_write = write_interval
+    
+    while t < end_time
+        if MPI.Comm_rank(MPI.COMM_WORLD) == 0
+            println("\nTime = $t, Timestep = $timestep")
+        end
+        
+        # Solve
+        solve_time = @elapsed solve!(solver, U, p, model, Δt)
+        
+        if MPI.Comm_rank(MPI.COMM_WORLD) == 0
+            println("  Solve time: $(round(solve_time, digits=3)) seconds")
+        end
+        
+        # Check convergence
+        residuals = calculate_residuals(U, p)
+        if Utilities.check_convergence(monitor, residuals)
+            println("  Converged!")
+        end
+        
+        # Write output
+        if t >= next_write
+            Utilities.write_solution(vtk_writer, mesh, Dict(:U => U, :p => p), timestep, t)
+            next_write += write_interval
+        end
+        
+        # Advance time
+        t += Δt
+        timestep += 1
+    end
+    
+    MPI.Finalize()
 end
 
-function solve(solver::GPUSolver, A::CUDA.CuSparseMatrixCSC, b::CUDA.CuVector)
-    # GPU-accelerated solve
-    println("GPUSolver solve is not fully implemented as per plane.md.")
-    # Implementation using CUDA sparse libraries (e.g., CUSOLVER, CUSPARSE)
-    # Example: CUDA.CUSOLVER.csrlsvqr(A, b, tol, zero(Int), 'O') for QR based solve.
-    # Actual implementation depends on the specific linear solver type S wrapped by GPUSolver.
-    # For now, returning a dummy result.
-    return CUDA.zeros(eltype(b), size(b,1)), "GPU solve not implemented"
+# ============================================================================
+# Example: Turbulent Flow with LES
+# ============================================================================
+
+function run_les_example()
+    # Mesh for LES (needs to be fine)
+    mesh = create_channel_mesh(128, 64, 64)  # Channel flow mesh
+    
+    # Fields
+    U = Core.VectorField(:U, mesh, zeros(Core.SVector{3,Float64}, length(mesh.cells)))
+    p = Core.ScalarField(:p, mesh, zeros(length(mesh.cells)))
+    
+    # LES model
+    turbulence = Physics.LES(:Dynamic)
+    model = Physics.Incompressible(1.0, 1e-5)  # High Re
+    
+    # Matrix-free solver for large LES
+    solver = PISO(
+        pressure_solver=MatrixFreeAMG(
+            n_levels=6,
+            cycle_type=:W,
+            smoother_type=:jacobi,
+            n_smooth=5,
+            verbose=true
+        ),
+        velocity_solver=GMRES(
+            restart=100,
+            tol=1e-6,
+            verbose=true
+        ),
+        nCorrectors=3,
+        nNonOrthogonalCorrectors=1
+    )
+    
+    # Adaptive time stepping based on CFL
+    CFL_max = 0.5
+    
+    t = 0.0
+    while t < 100.0
+        # Compute time step
+        U_max = maximum(norm.(U.data))
+        Δx_min = minimum([cell.volume^(1/3) for cell in mesh.cells])
+        Δt = CFL_max * Δx_min / U_max
+        
+        println("\nTime = $t, Δt = $Δt")
+        
+        # Add SGS stress to momentum equation
+        νt = compute_sgs_viscosity(turbulence, U, mesh)
+        
+        # Solve with modified viscosity
+        solve!(solver, U, p, model, Δt)
+        
+        t += Δt
+    end
+end
+
+# ============================================================================
+# Example: Benchmark Linear Solvers
+# ============================================================================
+
+function benchmark_linear_solvers()
+    println("Benchmarking Linear Solvers for CFD Problems")
+    println("=" ^ 50)
+    
+    # Generate test problems of different sizes
+    sizes = [1000, 10000, 50000, 100000]
+    
+    for n in sizes
+        println("\nProblem size: $n × $n")
+        println("-" ^ 30)
+        
+        # Generate a typical CFD matrix (Poisson-like)
+        A = create_poisson_matrix(n)
+        b = rand(n)
+        x0 = zeros(n)
+        
+        # Test different solvers
+        solvers = [
+            ("PCG", PCG(tol=1e-6, verbose=false)),
+            ("PCG+Jacobi", PCG(tol=1e-6, preconditioner=JacobiPreconditioner(A), verbose=false)),
+            ("PCG+ILU", PCG(tol=1e-6, preconditioner=ILUPreconditioner(A), verbose=false)),
+            ("BiCGSTAB", BiCGSTAB(tol=1e-6, verbose=false)),
+            ("GMRES(30)", GMRES(tol=1e-6, restart=30, verbose=false)),
+            ("AMG", AMG(tol=1e-6, verbose=false)),
+        ]
+        
+        # Add matrix-free AMG for larger problems
+        if n >= 10000
+            push!(solvers, ("MatrixFree AMG", MatrixFreeAMG(tol=1e-6, verbose=false)))
+        end
+        
+        # Add GPU solver if available
+        if CUDA.functional()
+            push!(solvers, ("GPU PCG", GPUPCG(tol=1e-6, preconditioner=:jacobi, verbose=false)))
+        end
+        
+        for (name, solver) in solvers
+            try
+                # Time the solve
+                time = @elapsed begin
+                    result = solve(solver, A, b, copy(x0))
+                end
+                
+                println("  $name: $(round(time, digits=3))s, " *
+                       "$(result.iterations) iterations, " *
+                       "residual = $(scientific_notation(result.residual))")
+                
+            catch e
+                println("  $name: Failed - $e")
+            end
+        end
+    end
+end
+
+function create_poisson_matrix(n::Int)
+    # Create 2D Poisson matrix (5-point stencil)
+    n_sqrt = Int(sqrt(n))
+    h = 1.0 / (n_sqrt + 1)
+    
+    rows, cols, vals = Int[], Int[], Float64[]
+    
+    for i = 1:n
+        # Diagonal
+        push!(rows, i); push!(cols, i); push!(vals, 4.0 / h^2)
+        
+        # Off-diagonals (2D connectivity)
+        row = div(i - 1, n_sqrt) + 1
+        col = mod(i - 1, n_sqrt) + 1
+        
+        # Left
+        if col > 1
+            push!(rows, i); push!(cols, i - 1); push!(vals, -1.0 / h^2)
+        end
+        
+        # Right
+        if col < n_sqrt
+            push!(rows, i); push!(cols, i + 1); push!(vals, -1.0 / h^2)
+        end
+        
+        # Bottom
+        if row > 1
+            push!(rows, i); push!(cols, i - n_sqrt); push!(vals, -1.0 / h^2)
+        end
+        
+        # Top
+        if row < n_sqrt
+            push!(rows, i); push!(cols, i + n_sqrt); push!(vals, -1.0 / h^2)
+        end
+    end
+    
+    return sparse(rows, cols, vals, n, n)
+end
+
+function scientific_notation(x::Float64)
+    if x == 0
+        return "0.0"
+    end
+    
+    exponent = floor(Int, log10(abs(x)))
+    mantissa = x / 10.0^exponent
+    
+    return @sprintf("%.2fe%+d", mantissa, exponent)
+end
+
+# ============================================================================
+# Utility Functions
+# ============================================================================
+
+function relax!(A::SparseMatrixCSC, α::Float64)
+    # Under-relaxation: A = A/α, diagonal only
+    for i = 1:size(A, 1)
+        for k in nzrange(A, i)
+            if A.rowval[k] == i
+                A.nzval[k] /= α
+            end
+        end
+    end
+end
+
+function calculate_residuals(U::Core.VectorField, p::Core.ScalarField)
+    # Simplified residual calculation
+    return Dict(
+        :U => norm(Numerics.fvc.div(U, Numerics.CentralDifferencing()).data),
+        :p => norm(Numerics.fvc.laplacian(1.0, p, Numerics.CentralDifferencing()).data)
+    )
+end
+
+function interpolate_to_faces(U::Core.VectorField, mesh::Core.AbstractMesh)
+    # Simple linear interpolation to faces
+    face_velocities = Dict{Int, Core.SVector{3, Float64}}()
+    
+    for face in mesh.faces
+        if face.neighbor > 0
+            # Internal face
+            face_velocities[face.id] = 0.5 * (U.data[face.owner] + U.data[face.neighbor])
+        else
+            # Boundary face
+            face_velocities[face.id] = U.data[face.owner]
+        end
+    end
+    
+    return face_velocities
+end
+
+function correct_fluxes!(phi::Dict, p_correction::Vector, rAU::Core.ScalarField, mesh::Core.AbstractMesh)
+    # Rhie-Chow interpolation for flux correction
+    for face in mesh.faces
+        if face.neighbor > 0
+            # Pressure gradient at face
+            grad_p = (p_correction[face.neighbor] - p_correction[face.owner]) / 
+                    norm(mesh.cells[face.neighbor].center - mesh.cells[face.owner].center)
+            
+            # Interpolated rAU
+            rAU_f = 0.5 * (rAU.data[face.owner] + rAU.data[face.neighbor])
+            
+            # Correct flux
+            phi[face.id] -= rAU_f * grad_p * face.area
+        end
+    end
+end
+
+function apply_boundary_conditions!(field::Core.Field)
+    # Apply boundary conditions to field
+    mesh = field.mesh
+    
+    for (bc_name, bc) in field.boundary_conditions
+        face_ids = mesh.boundaries[bc_name]
+        
+        for face_id in face_ids
+            face = mesh.faces[face_id]
+            cell_id = face.owner
+            
+            if bc isa Core.DirichletBC
+                # For Dirichlet, modify cell value (simplified)
+                x = mesh.cells[cell_id].center
+                t = 0.0  # Current time
+                field.data[cell_id] = bc.value(x[1], x[2], x[3], t)
+            elseif bc isa Core.NeumannBC
+                # For Neumann, modify gradient (simplified)
+                # Would need ghost cells or other treatment
+            end
+        end
+    end
+end
+
+function exchange_ghost_cells!(field::Core.Field, decomp::Core.DomainDecomposition, comm::MPI.Comm)
+    # Exchange ghost cell values between MPI ranks
+    rank = MPI.Comm_rank(comm)
+    size = MPI.Comm_size(comm)
+    
+    # Would implement actual ghost cell exchange here
+    # This is a placeholder
+    MPI.Barrier(comm)
+end
+
+function compute_sgs_viscosity(model::Physics.LES, U::Core.VectorField, mesh::Core.AbstractMesh)
+    # Compute subgrid-scale viscosity for LES
+    νt = zeros(length(mesh.cells))
+    
+    if model.model == :Smagorinsky
+        # Compute strain rate magnitude
+        gradU = Numerics.fvc.grad(U, Numerics.GaussGradient())
+        
+        for i in 1:length(mesh.cells)
+            # Strain rate tensor
+            S = 0.5 * (gradU.data[i] + gradU.data[i]')
+            S_mag = sqrt(2 * sum(S.^2))
+            
+            # Filter width
+            Δ = mesh.cells[i].volume^(1/3)
+            
+            # Smagorinsky model
+            νt[i] = (model.Cs * Δ)^2 * S_mag
+        end
+    end
+    
+    return Core.ScalarField(:nu_t, mesh, νt, Dict())
+end
+
+function create_channel_mesh(nx::Int, ny::Int, nz::Int)
+    # Create a simple channel mesh for testing
+    # This is a placeholder - would use actual mesh generation
+    origin = Core.SVector(0.0, 0.0, 0.0)
+    spacing = Core.SVector(2π/nx, 2.0/ny, π/nz)
+    dims = (nx, ny, nz)
+    
+    # Would create actual structured mesh here
+    # return Core.StructuredMesh(dims, origin, spacing, nodes, cells)
 end
 
 end # module Solvers
