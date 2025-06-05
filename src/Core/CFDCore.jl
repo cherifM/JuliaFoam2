@@ -80,7 +80,7 @@ struct Field{T,N,M<:AbstractMesh} <: AbstractField{T,N}
     
     # Constructor with optional time levels
     function Field{T,N,M}(name::Symbol, mesh::M, data::AbstractArray{T}, boundary_conditions::Dict{String, AbstractBoundaryCondition}, 
-                         old::Union{Nothing, AbstractArray{T}}=nothing, old_old::Union{Nothing, AbstractArray{T}}=nothing) where {T,N,M<:AbstractMesh{T,N}}
+                         old::Union{Nothing, AbstractArray{T}}=nothing, old_old::Union{Nothing, AbstractArray{T}}=nothing) where {T,N,M<:AbstractMesh}
         new{T,N,M}(name, mesh, data, boundary_conditions, old, old_old)
     end
 end
@@ -97,7 +97,7 @@ end
 
 function VectorField(name::Symbol, mesh::M, data::AbstractArray{SVector{N,T}}, boundary_conditions::Dict{String, AbstractBoundaryCondition}, 
                     old::Union{Nothing, AbstractArray{SVector{N,T}}}=nothing, old_old::Union{Nothing, AbstractArray{SVector{N,T}}}=nothing) where {T,N,M<:AbstractMesh{T,N}}
-    Field{SVector{N,T},N,M}(name, mesh, data, boundary_conditions, old, old_old)
+    return Field{SVector{N,T},N,M}(name, mesh, data, boundary_conditions, old, old_old)
 end
 
 # Helper function to extract a scalar component field from a vector field

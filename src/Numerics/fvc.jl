@@ -22,17 +22,19 @@ function grad(field::ScalarField{TF_base, NF_idx, M_type}, scheme::AbstractGradi
 
     if scheme isa GaussGradient
         face_interpolation_scheme = LinearInterpolation() # Or CentralDifferencing()
-        phi_f_values = interpolate(field, face_interpolation_scheme, current_time=current_time)
+        phi_f_values = fvc.interpolate(field, face_interpolation_scheme, current_time=current_time)
 
         for f_idx in 1:num_faces
             face = mesh.faces[f_idx]
             phi_at_face = phi_f_values[f_idx]
             S_f_vec = face.normal * face.area
             
-            grad_data[face.owner] = grad_data[face.owner] + phi_at_face * S_f_vec
+            owner_idx = face.owner + 1  # Convert to 1-based indexing
+            grad_data[owner_idx] = grad_data[owner_idx] + phi_at_face * S_f_vec
             
-            if !face.boundary
-                grad_data[face.neighbor] = grad_data[face.neighbor] - phi_at_face * S_f_vec
+            if !face.boundary && face.neighbor >= 0
+                neighbor_idx = face.neighbor + 1  # Convert to 1-based indexing
+                grad_data[neighbor_idx] = grad_data[neighbor_idx] - phi_at_face * S_f_vec
             end
         end
 
@@ -47,26 +49,31 @@ function grad(field::ScalarField{TF_base, NF_idx, M_type}, scheme::AbstractGradi
         error("Unsupported gradient scheme: $(typeof(scheme)) in fvc.grad")
     end
 
-    return VectorField(Symbol(string(field.name)*"_grad_fvc"), mesh, grad_data, field.boundary_conditions)
+    return VectorField(Symbol(string(field.name)*"_grad_fvc"), mesh, grad_data, field.boundary_conditions, nothing, nothing)
 end
 
-function div(field::VectorField{SVecTF, NF, M}, scheme::AbstractDivergenceScheme) where {SVecTF, NF, M<:AbstractMesh}
+# General divergence function for vector fields
+function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, scheme::AbstractDivergenceScheme) where {SVecTF<:SVector, NF, M<:AbstractMesh}
     mesh = field.mesh
     n_cells = length(mesh.cells)
     TF = eltype(SVecTF)
     divergence_data = zeros(TF, n_cells)
 
     for face in mesh.faces
-        U_f = if face.neighbor > 0
-            0.5 * (field.data[face.owner] + field.data[face.neighbor])
+        owner_idx = face.owner + 1  # Convert to 1-based indexing
+        
+        U_f = if face.neighbor >= 0 && !face.boundary
+            neighbor_idx = face.neighbor + 1
+            0.5 * (field.data[owner_idx] + field.data[neighbor_idx])
         else 
-            field.data[face.owner]
+            field.data[owner_idx]
         end
         
         flux = dot(U_f, face.normal) * face.area
-        divergence_data[face.owner] += flux
-        if face.neighbor > 0
-            divergence_data[face.neighbor] -= flux
+        divergence_data[owner_idx] += flux
+        if face.neighbor >= 0 && !face.boundary
+            neighbor_idx = face.neighbor + 1
+            divergence_data[neighbor_idx] -= flux
         end
     end
 
@@ -74,7 +81,39 @@ function div(field::VectorField{SVecTF, NF, M}, scheme::AbstractDivergenceScheme
         divergence_data[i] /= mesh.cells[i].volume
     end
 
-    return ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions)
+    return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions, nothing, nothing)
+end
+
+# Specific implementation for CentralDifferencing scheme
+function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, scheme::CentralDifferencing) where {SVecTF<:SVector, NF, M<:AbstractMesh}
+    mesh = field.mesh
+    n_cells = length(mesh.cells)
+    TF = eltype(SVecTF)
+    divergence_data = zeros(TF, n_cells)
+
+    for face in mesh.faces
+        owner_idx = face.owner + 1  # Convert to 1-based indexing
+        
+        U_f = if face.neighbor >= 0 && !face.boundary
+            neighbor_idx = face.neighbor + 1
+            0.5 * (field.data[owner_idx] + field.data[neighbor_idx])
+        else 
+            field.data[owner_idx]
+        end
+        
+        flux = dot(U_f, face.normal) * face.area
+        divergence_data[owner_idx] += flux
+        if face.neighbor >= 0 && !face.boundary
+            neighbor_idx = face.neighbor + 1
+            divergence_data[neighbor_idx] -= flux
+        end
+    end
+
+    for i in 1:n_cells
+        divergence_data[i] /= mesh.cells[i].volume
+    end
+
+    return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions, nothing, nothing)
 end
 
 function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::AbstractLaplacianScheme; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
@@ -84,7 +123,7 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
 
     for face_idx in 1:length(mesh.faces)
         face = mesh.faces[face_idx]
-        owner_cell_idx = face.owner
+        owner_cell_idx = face.owner + 1  # Convert to 1-based indexing
         
         if face.boundary
             bc_patch_name = ""
@@ -106,7 +145,7 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
             dist_to_face = max(dist_to_face, 1e-9)
 
             flux = 0.0
-            if bc isa Core.DirichletBC
+            if bc isa CFDCore.DirichletBC
                 phi_face = 0.0
                 coords = Tuple(face.center)
                 if length(coords) == 2
@@ -121,7 +160,7 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
                 flux = γ_val * (phi_face - phi_owner) / dist_to_face * face.area
                 laplacian_data[owner_cell_idx] += flux
 
-            elseif bc isa Core.NeumannBC
+            elseif bc isa CFDCore.NeumannBC
                 specified_gradient_val = 0.0
                 coords = Tuple(face.center)
                 if length(coords) == 2
@@ -137,7 +176,7 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
                 error("Unsupported boundary condition type: $(typeof(bc)) for patch $(bc_patch_name)")
             end
         else 
-            neighbor_cell_idx = face.neighbor
+            neighbor_cell_idx = face.neighbor + 1  # Convert to 1-based indexing
             dist_centers = norm(mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center)
             dist_centers = max(dist_centers, 1e-9)
             
@@ -154,7 +193,7 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
         laplacian_data[i] /= mesh.cells[i].volume
     end
 
-    return ScalarField(Symbol(string(field.name)*"_laplacian_fvc"), mesh, laplacian_data, field.boundary_conditions)
+    return CFDCore.ScalarField(Symbol(string(field.name)*"_laplacian_fvc"), mesh, laplacian_data, field.boundary_conditions, nothing, nothing)
 end
 
 function convection_term(rho::Float64, U_field::VectorField{SVector{N, TF_base}, N, M_type}, scheme::StandardConvectionScheme; current_time::Float64 = 0.0) where {N, TF_base, M_type<:AbstractMesh}
@@ -176,7 +215,7 @@ function convection_term(rho::Float64, U_field::VectorField{SVector{N, TF_base},
     end
 
     for k_comp in 1:N
-        U_k_cell_field = Core.extract_scalar_component(U_field, k_comp, component_name_suffix="_conv_comp$(k_comp)")
+        U_k_cell_field = CFDCore.extract_scalar_component(U_field, k_comp, component_name_suffix="_conv_comp$(k_comp)")
         U_k_face_data = interpolate(U_k_cell_field, interpolation_scheme, current_time=current_time)
         conv_flux_U_k_face_data = phi_mass_face_data .* U_k_face_data
         
@@ -190,7 +229,7 @@ function convection_term(rho::Float64, U_field::VectorField{SVector{N, TF_base},
         end
     end
 
-    return VectorField(Symbol(string(U_field.name)*"_convection_fvc"), mesh, conv_term_data, U_field.boundary_conditions)
+    return VectorField(Symbol(string(U_field.name)*"_convection_fvc"), mesh, conv_term_data, U_field.boundary_conditions, nothing, nothing)
 end
 
 function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolationScheme; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
@@ -200,7 +239,8 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
 
     for f_idx in 1:num_faces
         face = mesh.faces[f_idx]
-        owner_val = field.data[face.owner]
+        owner_idx = face.owner + 1  # Convert to 1-based indexing
+        owner_val = field.data[owner_idx]
 
         if face.boundary
             bc_patch_name = ""
@@ -210,25 +250,35 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
                     break
                 end
             end
+            
+            # Handle case where face isn't found in any patch
             if bc_patch_name == ""
-                error("Boundary face $(face.id) not found in any mesh boundary patch for interpolation.")
+                @warn "Boundary face $(face.id) not found in any mesh boundary patch. Using owner cell value for interpolation."
+                face_values[f_idx] = owner_val
+                continue
             end
+            
+            # Handle case where boundary condition for patch isn't defined
             if !haskey(field.boundary_conditions, bc_patch_name)
-                 error("Boundary condition for patch '$bc_patch_name' not found in field '$(field.name)' for face $(face.id) during interpolation.")
+                @warn "Boundary condition for patch '$bc_patch_name' not found in field '$(field.name)' for face $(face.id). Using owner cell value for interpolation."
+                face_values[f_idx] = owner_val
+                continue
             end
+            
             bc = field.boundary_conditions[bc_patch_name]
 
             if scheme isa LinearInterpolation || scheme isa CentralDifferencing
-                if bc isa Core.DirichletBC
+                if bc isa CFDCore.DirichletBC
                     coords = Tuple(face.center)
                     if length(coords) == 2
                         face_values[f_idx] = bc.value(coords[1], coords[2], 0.0, current_time)
                     elseif length(coords) == 3
                         face_values[f_idx] = bc.value(coords[1], coords[2], coords[3], current_time)
                     else
-                        error("Unsupported face coordinate dimensions: $(length(coords))")
+                        @warn "Unsupported face coordinate dimensions: $(length(coords)). Using owner cell value."
+                        face_values[f_idx] = owner_val
                     end
-                elseif bc isa Core.NeumannBC
+                elseif bc isa CFDCore.NeumannBC
                     face_values[f_idx] = owner_val
                 else
                     @warn "Unhandled BC type $(typeof(bc)) for face $(face.id) with LinearInterpolation. Using owner cell value."
@@ -238,10 +288,11 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
                 @warn "UpwindInterpolation BC handling not fully implemented in fvc.interpolate. Using owner value for now."
                 face_values[f_idx] = owner_val
             else
-                error("Unsupported interpolation scheme $(typeof(scheme)) for boundary face $(face.id).")
+                @warn "Unsupported interpolation scheme $(typeof(scheme)) for boundary face $(face.id). Using owner cell value."
             end
         else 
-            neighbor_val = field.data[face.neighbor]
+            neighbor_idx = face.neighbor + 1  # Convert to 1-based indexing
+            neighbor_val = field.data[neighbor_idx]
             if scheme isa LinearInterpolation || scheme isa CentralDifferencing
                 face_values[f_idx] = 0.5 * (owner_val + neighbor_val)
             elseif scheme isa UpwindInterpolation
@@ -266,9 +317,9 @@ function div_face_flux(face_flux_data::Vector{TF}, mesh::M, scheme::AbstractDive
     for f_idx in 1:length(mesh.faces)
         face = mesh.faces[f_idx]
         flux_val = face_flux_data[f_idx]
-        div_data[face.owner] += flux_val
+        div_data[face.owner + 1] += flux_val  # Convert to 1-based indexing
         if !face.boundary
-            div_data[face.neighbor] -= flux_val
+            div_data[face.neighbor + 1] -= flux_val  # Convert to 1-based indexing
         end
     end
 
@@ -279,7 +330,7 @@ function div_face_flux(face_flux_data::Vector{TF}, mesh::M, scheme::AbstractDive
         div_data[i_cell] /= mesh.cells[i_cell].volume
     end
 
-    return Core.ScalarField(Symbol(string(base_field_name)*"_div_face_flux"), mesh, div_data, original_bcs)
+    return CFDCore.ScalarField(Symbol(string(base_field_name)*"_div_face_flux"), mesh, div_data, original_bcs, nothing, nothing)
 end
 
 function interpolate_vector_to_faces(vector_field::VectorField{SVector{N, TF}, N, M}, 
@@ -292,7 +343,7 @@ function interpolate_vector_to_faces(vector_field::VectorField{SVector{N, TF}, N
 
     component_face_values = Vector{Vector{TF}}(undef, N)
     for k_comp in 1:N
-        scalar_comp_field = Core.extract_scalar_component(vector_field, k_comp, component_name_suffix="_interp_comp$(k_comp)")
+        scalar_comp_field = CFDCore.extract_scalar_component(vector_field, k_comp, component_name_suffix="_interp_comp$(k_comp)")
         component_face_values[k_comp] = interpolate(scalar_comp_field, scheme, current_time=current_time)
     end
 
@@ -301,6 +352,38 @@ function interpolate_vector_to_faces(vector_field::VectorField{SVector{N, TF}, N
     end
 
     return face_vectors
+end
+
+# ============================================================================
+# Convenience functions with default schemes for easy use
+# ============================================================================
+
+"""
+Gradient operator with default Gauss gradient scheme
+"""
+function grad(field::ScalarField{TF, NF, M}; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
+    return grad(field, GaussGradient(), current_time=current_time)
+end
+
+"""
+Divergence operator with default central differencing scheme  
+"""
+function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}; current_time::Float64 = 0.0) where {SVecTF<:SVector, NF, M<:AbstractMesh}
+    return div(field, CentralDifferencing())
+end
+
+"""
+Laplacian operator with default scheme
+"""
+function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
+    return laplacian(γ_val, field, DefaultFvcLaplacian(), current_time=current_time)
+end
+
+"""
+Simple laplacian operator (γ = 1.0)
+"""
+function laplacian(field::ScalarField{TF, NF, M}; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
+    return laplacian(1.0, field, DefaultFvcLaplacian(), current_time=current_time)
 end
 
 end # module fvc

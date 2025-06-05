@@ -19,10 +19,10 @@ using LinearAlgebra
         ]
         
         faces = [
-            Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
-            Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true),
-            Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
-            Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true)
+            Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 0, -1, true),
+            Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 0, -1, true),
+            Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 0, -1, true),
+            Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 0, -1, true)
         ]
         
         cells = [Cell{Float64,3}(1, [1, 2, 3, 4], [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
@@ -31,7 +31,7 @@ using LinearAlgebra
         
         return UnstructuredMesh{Float64,3}(
             nodes, faces, cells, boundaries,
-            [Int[]], [(1, 0), (1, 0), (1, 0), (1, 0)],
+            [Int[]], [(0, -1), (0, -1), (0, -1), (0, -1)],
             (SVector(0.0, 0.0, 0.0), SVector(1.0, 1.0, 0.0))
         )
     end
@@ -94,7 +94,8 @@ using LinearAlgebra
         
         @testset "Gradient Operation" begin
             grad_phi = fvc.grad(phi, GaussGradient())
-            @test typeof(grad_phi) == VectorField{SVector{3,Float64},3,typeof(mesh)}
+            @test grad_phi isa AbstractField
+            @test eltype(grad_phi.data) <: SVector{3,Float64}
             @test length(grad_phi.data) == 1
         end
         

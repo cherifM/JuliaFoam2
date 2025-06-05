@@ -6,6 +6,7 @@ export read_mesh, write_solution # write_field was exported but not defined
 export decompose_mesh, DomainDecomposition # reconstruct_field was exported but not defined
 export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
 export read_openfoam_mesh, read_openfoam_points, read_openfoam_faces, read_openfoam_owner
+export create_unit_cube_mesh, create_periodic_mesh_2d # BlockMesh functions
 
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, UnstructuredMesh, StructuredMesh, TensorField
@@ -19,6 +20,9 @@ using LinearAlgebra: normalize, norm, cross # For vector operations
 
 # include("OpenFOAMMeshReader.jl")
 # using .OpenFOAMMeshReader
+
+include("BlockMesh.jl")
+using .BlockMesh
 
 function read_openfoam_mesh(case_dir::String)::AbstractMesh
     """
@@ -561,6 +565,61 @@ macro timed_section(name_expr, code_block)
         println("Timed Section [", $name_str, "]: ", round((t_end - t_start) / 1e6, digits=3), " ms")
         result # Return the value of the code_block
     end
+end
+
+# BlockMesh convenience functions for validation framework
+
+"""
+Create a unit cube mesh using blockMesh
+"""
+function create_unit_cube_mesh(nx::Int, ny::Int, nz::Int)
+    block_dict = BlockMesh.create_unit_cube_dict(nx, ny, nz)
+    return BlockMesh.generate_mesh(block_dict)
+end
+
+"""
+Create a periodic mesh in 2D (for validation purposes)
+For now, creates a simple rectangular mesh
+"""
+function create_periodic_mesh_2d(nx::Int, ny::Int, lx::Float64, ly::Float64)
+    @info "Creating 2D periodic mesh: $(nx)×$(ny), domain: $(lx)×$(ly)"
+    
+    # Create a 2D mesh by making a thin 3D mesh
+    T = Float64
+    
+    vertices = [
+        BlockMesh.Vertex{T}(0, SVector{3,T}(0, 0, 0)),
+        BlockMesh.Vertex{T}(1, SVector{3,T}(lx, 0, 0)),
+        BlockMesh.Vertex{T}(2, SVector{3,T}(lx, ly, 0)),
+        BlockMesh.Vertex{T}(3, SVector{3,T}(0, ly, 0)),
+        BlockMesh.Vertex{T}(4, SVector{3,T}(0, 0, 0.1)),
+        BlockMesh.Vertex{T}(5, SVector{3,T}(lx, 0, 0.1)),
+        BlockMesh.Vertex{T}(6, SVector{3,T}(lx, ly, 0.1)),
+        BlockMesh.Vertex{T}(7, SVector{3,T}(0, ly, 0.1))
+    ]
+    
+    blocks = [
+        BlockMesh.Block{T}(
+            1,
+            [0, 1, 2, 3, 4, 5, 6, 7],
+            SVector{3,Int}(nx, ny, 1),  # 1 cell in z-direction
+            SVector{3,T}(1.0, 1.0, 1.0)
+        )
+    ]
+    
+    edges = BlockMesh.AbstractEdge[]
+    
+    boundaries = [
+        BlockMesh.BoundaryPatch("left", "cyclic", [[0, 4, 7, 3]]),
+        BlockMesh.BoundaryPatch("right", "cyclic", [[1, 2, 6, 5]]),
+        BlockMesh.BoundaryPatch("bottom", "cyclic", [[0, 1, 5, 4]]),
+        BlockMesh.BoundaryPatch("top", "cyclic", [[3, 7, 6, 2]]),
+        BlockMesh.BoundaryPatch("front", "empty", [[0, 3, 2, 1]]),
+        BlockMesh.BoundaryPatch("back", "empty", [[4, 5, 6, 7]])
+    ]
+    
+    block_dict = BlockMesh.BlockMeshDict{T}(1.0, vertices, blocks, edges, boundaries, nothing)
+    return BlockMesh.generate_mesh(block_dict)
 end
 
 end # module Utilities

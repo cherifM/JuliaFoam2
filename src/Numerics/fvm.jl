@@ -45,7 +45,7 @@ function laplacian(gamma_val::Number, phi_field::ScalarField; current_time::Floa
     # Iterate over all faces
     for face_idx in 1:length(mesh.faces)
         face = mesh.faces[face_idx]
-        owner_cell_idx = face.owner
+        owner_cell_idx = face.owner + 1  # Convert to 1-based indexing
         
         # Face normal vector (points from owner to neighbor)
         # S_f_vec = face.normal * face.area # Not directly used in this formulation yet
@@ -94,7 +94,7 @@ function laplacian(gamma_val::Number, phi_field::ScalarField; current_time::Floa
 
         else
             # Internal face
-            neighbor_cell_idx = face.neighbor
+            neighbor_cell_idx = face.neighbor + 1  # Convert to 1-based indexing
 
             d_vec = mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center
             dist_centers = norm(d_vec)
@@ -157,12 +157,12 @@ function div_flux(face_total_flux_field::ScalarField, mesh::AbstractMesh)
 
         # Flux is positive if leaving owner, negative if entering owner.
         # So, for owner cell P, sum of fluxes is sum(F_f)
-        s[face.owner] += flux_val_at_face
+        s[face.owner + 1] += flux_val_at_face  # Convert to 1-based indexing
         
         # For neighbor cell N, flux_val_at_face (which is F_owner->neighbor) is an inflow.
         # So, its contribution to sum(F_f) for cell N is -flux_val_at_face.
         if !face.boundary
-            s[face.neighbor] -= flux_val_at_face
+            s[face.neighbor + 1] -= flux_val_at_face  # Convert to 1-based indexing
         end
     end
     # Convert to FvMatrix format with zero matrix (this is a pure source term)
@@ -291,7 +291,7 @@ function div(face_flux::ScalarField, phi_field::ScalarField; scheme=nothing)
         
         if face.boundary
             # Boundary face
-            owner_idx = face.owner
+            owner_idx = face.owner + 1  # Convert to 1-based indexing
             
             # Find boundary condition
             bc = nothing
@@ -309,8 +309,8 @@ function div(face_flux::ScalarField, phi_field::ScalarField; scheme=nothing)
             end
         else
             # Internal face - use upwind scheme
-            owner_idx = face.owner
-            neighbor_idx = face.neighbor
+            owner_idx = face.owner + 1  # Convert to 1-based indexing
+            neighbor_idx = face.neighbor + 1  # Convert to 1-based indexing
             
             if flux > 0  # Flow from owner to neighbor
                 # Upwind: use owner value
@@ -346,12 +346,12 @@ function convection(U_field::VectorField, phi_field::ScalarField)
         
         if face.boundary
             # Boundary face - use owner cell velocity
-            face_velocity = U_field.data[face.owner]
+            face_velocity = U_field.data[face.owner + 1]  # Convert to 1-based indexing
             face_flux_data[face_idx] = dot(face_velocity, face.normal) * face.area
         else
             # Internal face - interpolate velocity
-            owner_velocity = U_field.data[face.owner]
-            neighbor_velocity = U_field.data[face.neighbor]
+            owner_velocity = U_field.data[face.owner + 1]  # Convert to 1-based indexing
+            neighbor_velocity = U_field.data[face.neighbor + 1]  # Convert to 1-based indexing
             face_velocity = 0.5 * (owner_velocity + neighbor_velocity)
             face_flux_data[face_idx] = dot(face_velocity, face.normal) * face.area
         end

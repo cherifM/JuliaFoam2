@@ -1081,3 +1081,12 @@ This comprehensive CFD framework provides:
 7. **Modern Design**: Clean API inspired by OpenFOAM but with Julia's elegance
 
 The framework is designed to be both powerful for research and accessible for engineering applications, providing a solid foundation for computational fluid dynamics in Julia.
+
+
+
+
+cd /home/cherif/dev/jewJulia && julia --project=. test/runtests.jl
+
+ ~/dev/jewJulia/test/test_openfoam_compatibility.jl:10
+Test Summary:                           | Pass  Fail  Error  Total     Time
+CFD.jl Test Suite                       |  167     5     20    192  6m00.1s

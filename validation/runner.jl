@@ -1,0 +1,116 @@
+"""
+Validation Runner for CFD.jl
+
+This script runs the different validation phases for the CFD.jl framework.
+"""
+
+include("phase2_operators.jl")
+include("phase3_laplacian.jl")
+include("phase4_time_dependent.jl")
+include("phase5_convection_diffusion.jl")
+include("phase6_navier_stokes.jl")
+
+"""
+Run validation tests by phase number
+"""
+function run_validation_phase(phase_number::Int)
+    if phase_number == 1
+        println("\nRunning Phase 1: Basic Mesh and Field Operations")
+        mesh_results = test_mesh_construction()
+        field_results = test_field_operations()
+        return Dict("mesh" => mesh_results, "fields" => field_results)
+        
+    elseif phase_number == 2
+        println("\nRunning Phase 2: Gradient and Divergence Operators")
+        gradient_results, gradient_errors = test_gradient_operator()
+        divergence_results = test_divergence_operator()
+        return Dict("gradient" => gradient_results, "divergence" => divergence_results)
+        
+    elseif phase_number == 3
+        println("\nRunning Phase 3: Laplacian and Diffusion")
+        laplacian_results = test_laplacian_operator()
+        diffusion_results = test_steady_diffusion()
+        return Dict("laplacian" => laplacian_results, "diffusion" => diffusion_results)
+        
+    elseif phase_number == 4
+        println("\nRunning Phase 4: Time-Dependent Problems")
+        unsteady_results, times, errors = test_unsteady_diffusion()
+        return Dict("unsteady" => unsteady_results)
+        
+    elseif phase_number == 5
+        println("\nRunning Phase 5: Convection-Diffusion")
+        convdiff_results = test_convection_diffusion_1d()
+        return Dict("convection_diffusion" => convdiff_results)
+        
+    elseif phase_number == 6
+        println("\nRunning Phase 6: Navier-Stokes")
+        ns_results, times, u_errors, p_errors = test_taylor_green_vortex()
+        return Dict("navier_stokes" => ns_results)
+        
+    else
+        error("Invalid phase number. Must be between 1 and 6.")
+    end
+end
+
+"""
+Run all validation tests and report results
+"""
+function run_all_phases()
+    results = Dict{Int, Dict}()
+    
+    # Run all phases
+    for phase in 1:6
+        try
+            println("\n" * "="^80)
+            println("RUNNING VALIDATION PHASE $phase")
+            println("="^80)
+            
+            phase_results = run_validation_phase(phase)
+            results[phase] = phase_results
+            
+        catch e
+            println("\nERROR in Phase $phase: $e")
+            results[phase] = Dict("error" => string(e))
+        end
+    end
+    
+    # Print summary
+    println("\n" * "="^80)
+    println("VALIDATION SUMMARY")
+    println("="^80)
+    
+    total_tests = 0
+    total_passed = 0
+    
+    for (phase, phase_results) in results
+        if haskey(phase_results, "error")
+            println("Phase $phase: ERROR - $(phase_results["error"])")
+            continue
+        end
+        
+        phase_tests = 0
+        phase_passed = 0
+        
+        for (test_group, test_results) in phase_results
+            group_tests = length(test_results)
+            group_passed = count(values(test_results))
+            
+            phase_tests += group_tests
+            phase_passed += group_passed
+        end
+        
+        total_tests += phase_tests
+        total_passed += phase_passed
+        
+        println("Phase $phase: $phase_passed/$phase_tests tests passed")
+    end
+    
+    println("\nOverall: $total_passed/$total_tests tests passed ($(round(100*total_passed/total_tests, digits=1))%)")
+    
+    return results
+end
+
+# If run directly, execute all tests
+if abspath(PROGRAM_FILE) == @__FILE__
+    run_all_phases()
+end
