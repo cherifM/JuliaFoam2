@@ -1,5 +1,5 @@
-# src/Core/Core.jl
-module Core
+# src/Core/CFDCore.jl
+module CFDCore
 
 export AbstractMesh, AbstractField, AbstractBoundaryCondition, extract_scalar_component
 export StructuredMesh, UnstructuredMesh, Field, ScalarField, VectorField, TensorField
@@ -104,51 +104,53 @@ function extract_scalar_component(vf::VectorField{SVector{N, TF}, N, M}, compone
     end
 
     mesh = vf.mesh
-    s_data = [v[component_idx] for v in vf.data]
+    scalar_data = [v[component_idx] for v in vf.data] # Corrected s_data to scalar_data
     
+    new_name_str = string(vf.name) * (isempty(component_name_suffix) ? "_$(component_idx)" : component_name_suffix)
+    new_name = Symbol(new_name_str)
+
+    # Transform boundary conditions
     scalar_bcs = Dict{String, AbstractBoundaryCondition}()
     for (patch_name, vector_bc) in vf.boundary_conditions
-        if vector_bc isa DirichletBC
-            # Create a new value function for the scalar BC that extracts the component
-            scalar_value_func = (args...) -> begin
-                vector_val = vector_bc.value(args...)
-                return vector_val[component_idx]
-            end
-            scalar_bcs[patch_name] = DirichletBC(scalar_value_func)
+        if vector_bc isa DirichletBC{<:SVector}
+            scalar_bcs[patch_name] = DirichletBC(vector_bc.value[component_idx])
+        elseif vector_bc isa DirichletBC # For scalar Dirichlet (e.g. p field treated as VectorField with 1 component)
+            scalar_bcs[patch_name] = DirichletBC(vector_bc.value) # Assume it's already scalar
         elseif vector_bc isa NeumannBC
-            # Assuming NeumannBC.gradient returns a scalar dPhi_n/dn applicable to the component.
-            # If the gradient function for VectorField returns a vector, this would need adjustment.
+            # Assuming Neumann BC (zeroGradient or specified gradient) applies to scalar component
             scalar_bcs[patch_name] = NeumannBC(vector_bc.gradient) 
         elseif vector_bc isa RobinBC
-            # For RobinBC, if α, β are scalars and γ is a vector function, this needs care.
-            # Assuming for now that γ might also be component-wise or this BC type needs special handling for vector fields.
-            @warn "RobinBC handling in extract_scalar_component for patch $patch_name might be simplified. Review if γ is vector-valued."
-            # Simplistic: pass through if α, β are suitable, and γ is adaptable or scalar.
-            # This might require γ to be a function that itself handles component extraction or is scalar.
+            # Assuming Robin BC coefficients apply to scalar component
+            # This might need careful consideration if α, β, γ are functions of the vector value
             scalar_bcs[patch_name] = RobinBC(vector_bc.α, vector_bc.β, vector_bc.γ) # Potentially problematic if γ is vector func
         else
             @warn "Cannot derive scalar BC from vector BC type $(typeof(vector_bc)) for patch $patch_name for field $(vf.name), component $component_idx. Omitting BC for this patch."
         end
     end
-    
-    field_name = Symbol(string(vf.name) * "_comp$(component_idx)" * component_name_suffix)
-    return ScalarField(field_name, mesh, s_data, scalar_bcs)
+
+    return Field{TF,N,M}(new_name, mesh, scalar_data, scalar_bcs, vf.old === nothing ? nothing : getindex.(vf.old, component_idx), vf.old_old === nothing ? nothing : getindex.(vf.old_old, component_idx))
 end
 
-
-# Boundary conditions
-struct DirichletBC <: AbstractBoundaryCondition
-    value::Function  # (x,y,z,t) -> value
+# Boundary condition types
+struct BoundaryCondition{T} <: AbstractBoundaryCondition
+    type::Symbol  # :dirichlet, :neumann, :robin, etc.
+    value::Union{T, Function, Nothing} # Value for Dirichlet, gradient for Neumann, etc. Can be a function for time/space dependent BCs
+    coeffs::Union{Tuple, Nothing} # For Robin BCs (alpha, beta, gamma)
 end
 
-struct NeumannBC <: AbstractBoundaryCondition
-    gradient::Function  # (x,y,z,t) -> gradient
+# Specific BC structs for type safety and clarity
+struct DirichletBC{T} <: AbstractBoundaryCondition
+    value::T # Can be scalar, SVector, SMatrix, or a function returning these
 end
 
-struct RobinBC <: AbstractBoundaryCondition
-    α::Float64
-    β::Float64
-    γ::Function  # (x,y,z,t) -> γ
+struct NeumannBC{T} <: AbstractBoundaryCondition 
+    gradient::T # Typically zero for zeroGradient, or a specified scalar/vector gradient
+end
+
+struct RobinBC{T_alpha, T_beta, T_gamma} <: AbstractBoundaryCondition
+    α::T_alpha # Coefficient for the field value
+    β::T_beta  # Coefficient for the normal gradient
+    γ::T_gamma # Constant term or function
 end
 
 # Field operations with broadcasting support
@@ -175,4 +177,4 @@ function allocate_field(::Type{T}, mesh::AbstractMesh, location::Symbol=:cpu) wh
     end
 end
 
-end # module Core
+end # module CFDCore

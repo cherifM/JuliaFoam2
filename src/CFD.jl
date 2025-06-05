@@ -2,16 +2,16 @@
 module CFD
 
 # Re-export all submodules
-export Core, Numerics, Physics, Solvers, Utilities
+export CFDCore, Numerics, Physics, Solvers, Utilities
 
 # Include all submodules
-include("Core/Core.jl")
+include("Core/CFDCore.jl")
 include("Numerics/Numerics.jl")
 include("Physics/Physics.jl")
 include("Utilities/Utilities.jl")
 include("Solvers/Solvers.jl")
 
-using .Core
+using .CFDCore
 using .Numerics
 using .Physics
 using .Solvers

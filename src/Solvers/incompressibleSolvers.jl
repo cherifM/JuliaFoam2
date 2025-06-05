@@ -1,13 +1,16 @@
 # src/Solvers/incompressibleSolvers.jl
 module IncompressibleSolvers
 
-using ..Core
-using ..Numerics: GaussGradient, DefaultFvcLaplacian, CentralDifferencing, StandardConvectionScheme
+using ...CFDCore
+using ...CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
+using ..Numerics: GaussGradient, DefaultFvcLaplacian, CentralDifferencing, StandardConvectionScheme, AbstractInterpolationScheme
 using ..Numerics.fvc # For fvc.laplacian fvc and fvm
-# Import necessary items from the main Solvers module (which should export them from LinearSolvers)
-using ...Solvers: AbstractLinearSolver, solve!, SolverResult 
+# Import necessary items from the LinearSolvers submodule
+# Note: These imports may fail if LinearSolvers module doesn't export them properly
+# using ...Solvers: AbstractLinearSolver, solve!, SolverResult 
 using LinearAlgebra
 using SparseArrays
+using StaticArrays
 
 # PISO control parameters
 Base.@kwdef struct PISOSettings
@@ -25,7 +28,7 @@ end
         nu::Float64,                  # Kinematic viscosity
         Δt::Float64,
         mesh::AbstractMesh,
-        linear_solver_config,         # Configuration/type for the linear solver for pressure
+        linear_solver_config,         # Configuration/type for the linear solver for pressure (placeholder)
         piso_settings::PISOSettings
     )
 
@@ -46,7 +49,7 @@ function solve_piso_step!(
     nu::Float64,
     Δt::Float64,
     mesh::AbstractMesh,
-    pressure_linear_solver::AbstractLinearSolver,
+    pressure_linear_solver,  # Type placeholder for linear solver
     piso_settings::PISOSettings
 )
     num_cells = length(mesh.cells)

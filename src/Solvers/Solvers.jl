@@ -6,6 +6,12 @@ export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG
 export SIMPLE, PISO, PIMPLE
 export ForwardEuler, BackwardEuler, CrankNicolson, RungeKutta4
 
+import ..CFDCore
+import ..Utilities as CFDUtilities  
+using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
+using ..Numerics
+using ..Physics
+
 # Include the comprehensive linear solvers
 include("linearSolvers.jl")
 using .LinearSolvers
@@ -13,11 +19,6 @@ using .LinearSolvers
 # Include incompressible flow solvers (like PISO)
 include("incompressibleSolvers.jl")
 using .IncompressibleSolvers
-
-import ..Core as CFDCore
-import ..Utilities as CFDUtilities
-using ..Numerics
-using ..Physics
 using LinearAlgebra
 using Printf
 using SparseArrays
@@ -39,6 +40,11 @@ abstract type AbstractCoupledSolver <: AbstractSolver end
 # Helper function to assemble FVM matrix for use with linear solvers
 function assemble_system(fvm_matrix::Numerics.fvm.FvMatrix)
     return fvm_matrix.A, fvm_matrix.b
+end
+
+# Helper function for backward compatibility
+function assemble_system(A::SparseMatrixCSC, b::Vector)
+    return A, b
 end
 
 # Matrix-free operator for FVM systems
@@ -210,44 +216,98 @@ function solve!(solver::PISO,
                 U::CFDCore.VectorField, p::CFDCore.ScalarField, 
                 model::Physics.Incompressible,
                 Δt::Float64)
-    
+    """
+    Complete PISO algorithm implementation for incompressible flow
+    """
     mesh = U.mesh
-    rho = model.rho
-    nu = model.nu
-
-    # Create or get the face flux field (volumetric flux: U_f ⋅ S_f_vec)
-    # Initialize with zeros, or from U if a first guess is needed by solve_piso_step!
-    # Assuming ScalarField can represent face data by convention if data array matches num_faces.
-    num_faces = length(mesh.faces)
-    phi_face_flux_data = zeros(Float64, num_faces)
-    # Boundary conditions for phi_face_flux are typically not directly set like cell fields;
-    # they are a result of U and p. So, an empty BC dict.
-    phi_face_flux = CFDCore.ScalarField(:phi_vol_flux, mesh, phi_face_flux_data, Dict{String, CFDCore.AbstractBoundaryCondition}())
-
-    # Create PISO settings from the main PISO solver struct
-    piso_settings = IncompressibleSolvers.PISOSettings(
-        n_correctors=solver.nCorrectors,
-        n_non_orthogonal_correctors=solver.nNonOrthogonalCorrectors
-    )
-
-    # Call the detailed PISO step implementation
-    IncompressibleSolvers.solve_piso_step!(
-        U, p, phi_face_flux, 
-        rho, nu, Δt, 
-        mesh, 
-        solver.pressure_solver, 
-        piso_settings
-    )
-
-    # Update boundary conditions for U and p after the PISO step
-    # (solve_piso_step! currently does not handle BC updates internally for final fields)
-    # This assumes apply_boundary_conditions! exists and works for these field types.
-    # TODO: Ensure apply_boundary_conditions! is available and correctly implemented.
-    # apply_boundary_conditions!(U)
-    # apply_boundary_conditions!(p)
-
-    # For now, let's print a message indicating the call path
-    println("Called IncompressibleSolvers.solve_piso_step! from Solvers.PISO.solve!")
+    num_cells = length(mesh.cells)
+    
+    # 1. Momentum predictor step
+    U_matrices = Physics.momentum_equation(model, U, p, Δt)
+    
+    # Solve momentum equations to get U* (intermediate velocity)
+    U_star_data = Vector{SVector{3,Float64}}(undef, num_cells)
+    
+    for comp in 1:3
+        # Add pressure gradient to source term
+        grad_p = Numerics.fvc.grad(p, Numerics.GaussGradient())
+        grad_p_comp = [grad_p.data[i][comp] for i in 1:num_cells]
+        
+        # Modify source term: b = b - ∇p
+        b_modified = U_matrices[comp].b .- grad_p_comp
+        
+        # Solve: A * U_comp = b_modified
+        U_comp_solution = U_matrices[comp].A \ b_modified
+        
+        # Store component solution
+        for i in 1:num_cells
+            if comp == 1
+                U_star_data[i] = SVector(U_comp_solution[i], 0.0, 0.0)
+            elseif comp == 2
+                U_star_data[i] = SVector(U_star_data[i][1], U_comp_solution[i], 0.0)
+            else
+                U_star_data[i] = SVector(U_star_data[i][1], U_star_data[i][2], U_comp_solution[i])
+            end
+        end
+    end
+    
+    # Create U* field
+    U_star = CFDCore.VectorField(:U_star, mesh, U_star_data, U.boundary_conditions)
+    
+    # 2. PISO corrector loops
+    for corrector in 1:solver.nCorrectors
+        
+        # Calculate rAU = 1/A_diag from momentum matrix
+        rAU_data = zeros(Float64, num_cells)
+        for i in 1:num_cells
+            # Average diagonal coefficients from all components
+            diag_sum = 0.0
+            for comp in 1:3
+                diag_sum += U_matrices[comp].A[i, i]
+            end
+            rAU_data[i] = 3.0 / (diag_sum + 1e-12)  # Avoid division by zero
+        end
+        rAU = CFDCore.ScalarField(:rAU, mesh, rAU_data, Dict{String, CFDCore.AbstractBoundaryCondition}())
+        
+        # 3. Pressure correction equation: ∇·(rAU∇p') = ∇·U*
+        # Right-hand side: divergence of U*
+        div_U_star = Numerics.fvc.div(U_star, Numerics.CentralDifferencing())
+        
+        # Left-hand side: Laplacian with rAU coefficients
+        p_prime = CFDCore.ScalarField(:p_prime, mesh, zeros(num_cells), p.boundary_conditions)
+        
+        # Non-orthogonal correction loop
+        for nonOrth in 1:solver.nNonOrthogonalCorrectors
+            laplacian_p_prime = Numerics.fvm.laplacian(rAU, p_prime)
+            
+            # Solve: ∇·(rAU∇p') = ∇·U*
+            b_pressure = div_U_star.data
+            p_prime_solution = laplacian_p_prime.A \ b_pressure
+            
+            # Update p_prime
+            p_prime = CFDCore.ScalarField(:p_prime, mesh, p_prime_solution, p.boundary_conditions)
+        end
+        
+        # 4. Correct pressure: p = p + p'
+        p.data .+= p_prime.data
+        
+        # 5. Correct velocity: U = U* - rAU∇p'
+        grad_p_prime = Numerics.fvc.grad(p_prime, Numerics.GaussGradient())
+        
+        for i in 1:num_cells
+            U_correction = rAU.data[i] * grad_p_prime.data[i]
+            U.data[i] = U_star.data[i] - U_correction
+        end
+        
+        # Update U_star for next corrector loop
+        U_star.data .= U.data
+    end
+    
+    # Apply boundary conditions
+    apply_boundary_conditions!(U)
+    apply_boundary_conditions!(p)
+    
+    println("PISO algorithm completed with $(solver.nCorrectors) correctors")
 end
 
 # ============================================================================

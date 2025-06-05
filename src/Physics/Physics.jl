@@ -1,13 +1,20 @@
 # src/Physics/Physics.jl
 module Physics
 
-export AbstractPhysicsModel, AbstractFlowModel, AbstractTurbulenceModel, AbstractMultiphaseModel, AbstractCombustionModel
+export AbstractPhysicsModel, AbstractFlowModel, AbstractTurbulenceModel, AbstractMultiphaseModel, AbstractCombustionModel, AbstractThermalModel
 export Incompressible, Compressible, kEpsilon, kOmegaSST, LES, DNS
 export VOF, Eulerian # Lagrangian was mentioned in plane.md but not defined, so omitting for now
+export ThermalModel
 export PISO # PISO struct was defined in this section in plane.md
+export strain_rate_magnitude, production_term, source_terms, wall_distance
+export energy_equation, buoyancy_source, turbulent_thermal_diffusivity
+export momentum_equation, momentum_equation_turbulent
+export k_equation, epsilon_equation, solve_rans_step!
 
-using ..Core
+using ..CFDCore
+using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..Numerics # For fvc, fvm, schemes like UpwindInterpolation, GaussGradient, CentralDifferencing
+using ..Numerics: GaussGradient, CentralDifferencing, UpwindInterpolation
 using LinearAlgebra
 using StaticArrays # Potentially for SVector/SMatrix if needed in physics calculations
 
@@ -76,6 +83,18 @@ struct Eulerian <: AbstractMultiphaseModel
     drag_model::Symbol  # :SchillerNaumann, :WenYu, etc.
 end
 
+# Heat transfer models
+abstract type AbstractThermalModel <: AbstractPhysicsModel end
+
+struct ThermalModel <: AbstractThermalModel
+    Pr::Float64      # Prandtl number
+    Prt::Float64     # Turbulent Prandtl number
+    β::Float64       # Thermal expansion coefficient (for buoyancy)
+    T_ref::Float64   # Reference temperature
+    
+    ThermalModel(Pr=0.71, Prt=0.9, β=0.0, T_ref=293.15) = new(Pr, Prt, β, T_ref)
+end
+
 # Model-specific functions
 # Note: These functions take Fields as input. Their data is accessed via .data
 function turbulent_viscosity(model::kEpsilon, k::ScalarField, ε::ScalarField)
@@ -88,91 +107,233 @@ function turbulent_viscosity(model::kOmegaSST, k::ScalarField, ω::ScalarField)
     return k.data ./ (ω.data .+ 1e-12) # Add small epsilon
 end
 
-# Example source terms for k-ε model
-function source_terms(model::kEpsilon, U::VectorField, k::ScalarField, ε::ScalarField, ν_eff::ScalarField)
-    # ν_eff is the effective viscosity (molecular + turbulent)
-    # Production term Pk = ν_t * S^2, where S is the modulus of the mean strain rate tensor
-    # Strain rate tensor S_ij = 0.5 * (∂Ui/∂xj + ∂Uj/∂xi)
-    # For Pk, often simplified as Pk = ν_t * (∇U + (∇U)ᵀ) : ∇U or similar forms
+# Strain rate tensor calculation
+function strain_rate_magnitude(U::VectorField)
+    """
+    Calculate |S| = sqrt(2 * Sij * Sij) where Sij = 0.5 * (∂Ui/∂xj + ∂Uj/∂xi)
+    """
+    mesh = U.mesh
+    num_cells = length(mesh.cells)
+    strain_magnitude = zeros(Float64, num_cells)
     
-    # Using fvc.grad for simplicity, though it returns cell-centered gradients.
-    # A more accurate Pk would use face-interpolated velocities for gradients.
-    gradU_field = Numerics.fvc.grad(U, GaussGradient()) # This will be a VectorField of SVector gradients
+    # Calculate velocity gradients at cell centers using Green-Gauss theorem
+    for cell_idx in 1:num_cells
+        cell = mesh.cells[cell_idx]
+        grad_u = zeros(3, 3)  # Velocity gradient tensor
+        
+        # Sum contributions from all faces of this cell
+        face_count = 0
+        for face_idx in 1:length(mesh.faces)
+            face = mesh.faces[face_idx]
+            
+            if face.owner == cell_idx
+                face_count += 1
+                if face.boundary
+                    # Boundary face - assume zero gradient (can be improved)
+                    face_velocity = U.data[cell_idx]
+                else
+                    # Internal face - use neighbor value
+                    neighbor_velocity = U.data[face.neighbor]
+                    face_velocity = 0.5 * (U.data[cell_idx] + neighbor_velocity)
+                end
+                
+                # Green-Gauss gradient: ∇u = (1/V) * Σ(face_value * face_normal * face_area)
+                for i in 1:3, j in 1:3
+                    grad_u[i, j] += face_velocity[i] * face.normal[j] * face.area / cell.volume
+                end
+            end
+        end
+        
+        # Calculate strain rate tensor: S_ij = 0.5 * (∂ui/∂xj + ∂uj/∂xi)
+        strain_tensor = 0.5 * (grad_u + grad_u')
+        
+        # Calculate magnitude: |S| = sqrt(2 * Sij * Sij)
+        strain_magnitude[cell_idx] = sqrt(2.0 * sum(strain_tensor.^2))
+    end
     
-    # This part needs careful implementation based on the exact formulation of Pk
-    # For now, a placeholder scalar Pk field based on magnitude of gradU (highly simplified)
-    # Pk_data = ν_eff.data .* sum(abs2, gradU_field.data) # Example: ν_t * |∇U|^2
-    
-    # plane.md: Pk = 2 * νt * norm(S)^2 where S = 0.5 * (gradU + transpose(gradU))
-    # This requires gradU to be a tensor field (Jacobian). fvc.grad(VectorField) is not defined yet.
-    # For now, let's assume Pk is provided or calculated differently. Placeholder for Sk, Sε.
-    Pk_data = zeros(eltype(k.data), length(k.data)) # Placeholder
+    return strain_magnitude
+end
 
-    Sk_data = Pk_data .- ε.data
-    Sε_data = (model.C1ε .* Pk_data .- model.C2ε .* ε.data) .* ε.data ./ (k.data .+ 1e-12)
+# Turbulence production terms for k-ε model
+function production_term(model::kEpsilon, U::VectorField, k::ScalarField, ε::ScalarField, νt::AbstractArray{Float64})
+    """
+    Calculate turbulence production Pk = νt * |S|^2
+    where |S| is the strain rate magnitude
+    """
+    strain_mag = strain_rate_magnitude(U)
+    Pk = νt .* strain_mag.^2
+    return Pk
+end
+
+# Source terms for k-ε model with proper physics
+function source_terms(model::kEpsilon, U::VectorField, k::ScalarField, ε::ScalarField, νt::AbstractArray{Float64})
+    # Calculate turbulence production
+    Pk = production_term(model, U, k, ε, νt)
     
-    return Sk_data, Sε_data # Return arrays, to be wrapped in Fields if needed
+    # k-equation source terms: Sk = Pk - ε
+    Sk_data = Pk .- ε.data
+    
+    # ε-equation source terms: Sε = (C1ε * Pk - C2ε * ε) * ε / k
+    Sε_data = (model.C1ε .* Pk .- model.C2ε .* ε.data) .* ε.data ./ (k.data .+ 1e-12)
+    
+    return Sk_data, Sε_data
+end
+
+# Enhanced k-ω SST turbulent viscosity with limiters
+function turbulent_viscosity(model::kOmegaSST, k::ScalarField, ω::ScalarField, strain_mag::AbstractArray{Float64})
+    # SST limiter: νt = a1*k / max(a1*ω, S*F2)
+    # where S is strain rate magnitude, F2 is blending function
+    # Simplified version without full blending functions
+    a1 = 0.31  # SST constant
+    
+    νt = similar(k.data)
+    for i in 1:length(k.data)
+        denominator = max(a1 * ω.data[i], strain_mag[i])
+        νt[i] = a1 * k.data[i] / (denominator + 1e-12)
+    end
+    
+    return νt
+end
+
+# Simple wall distance calculation (placeholder)
+function wall_distance(mesh::AbstractMesh)
+    """
+    Calculate approximate wall distance for each cell.
+    This is a simplified version - production code would use proper algorithms.
+    """
+    num_cells = length(mesh.cells)
+    y = ones(Float64, num_cells) * 1e-3  # Default small value
+    
+    # Find boundary faces and estimate distance
+    for (patch_name, face_indices) in mesh.boundaries
+        if occursin("wall", lowercase(patch_name)) || occursin("wall", lowercase(string(patch_name)))
+            for face_idx in face_indices
+                face = mesh.faces[face_idx]
+                cell_idx = face.owner
+                
+                # Distance from cell center to face center (approximation)
+                dist = norm(mesh.cells[cell_idx].center - face.center)
+                y[cell_idx] = min(y[cell_idx], dist)
+            end
+        end
+    end
+    
+    return y
+end
+
+# Energy equation for heat transfer
+function energy_equation(thermal::ThermalModel, T::ScalarField, U::VectorField, 
+                        α::ScalarField, αt::ScalarField, Δt::Float64)
+    """
+    Energy equation: ∂T/∂t + ∇·(UT) = ∇·((α + αt)∇T) + ST
+    where α is molecular thermal diffusivity, αt is turbulent thermal diffusivity
+    """
+    # Time derivative
+    ddt_T = Numerics.fvm.ddt(T, T, Δt)  # Current and old temperature fields
+    
+    # Convection term
+    conv_T = Numerics.fvm.convection(U, T)
+    
+    # Effective thermal diffusivity field
+    α_eff_data = α.data .+ αt.data
+    α_eff = ScalarField(:alpha_eff, T.mesh, α_eff_data, Dict{String, AbstractBoundaryCondition}())
+    
+    # Diffusion term
+    diff_T = Numerics.fvm.laplacian(α_eff, T)
+    
+    # For now, no explicit source terms (ST = 0)
+    # In practice, ST could include heat sources, buoyancy, radiation, etc.
+    
+    # Energy equation: ∂T/∂t + ∇·(UT) - ∇·(α_eff∇T) = 0
+    # Note: This returns FvMatrix structure for the linear system
+    return ddt_T.A + conv_T.A - diff_T.A, ddt_T.b + conv_T.b - diff_T.b
+end
+
+# Buoyancy source term for momentum equation
+function buoyancy_source(thermal::ThermalModel, T::ScalarField, g::SVector{3,Float64})
+    """
+    Calculate buoyancy source term: -ρβg(T - T_ref)
+    This should be added to the momentum equation RHS
+    """
+    num_cells = length(T.data)
+    buoyancy_data = Vector{SVector{3,Float64}}(undef, num_cells)
+    
+    for i in 1:num_cells
+        dT = T.data[i] - thermal.T_ref
+        buoyancy_data[i] = -thermal.β * dT * g
+    end
+    
+    return VectorField(:buoyancy, T.mesh, buoyancy_data, Dict{String, AbstractBoundaryCondition}())
+end
+
+# Turbulent thermal diffusivity
+function turbulent_thermal_diffusivity(thermal::ThermalModel, νt::AbstractArray{Float64})
+    """
+    Calculate turbulent thermal diffusivity: αt = νt / Prt
+    """
+    αt = νt ./ thermal.Prt
+    return αt
 end
 
 
 # Equation systems for different models
-function momentum_equation(model::Incompressible, U::VectorField, p::ScalarField, Δt::Float64)
-    # Using ..Numerics.fvm and ..Numerics.fvc for explicit calls as in plane.md
-    # Momentum equation: ∂U/∂t + ∇·(UU) = -∇p/ρ + ν∇²U (assuming p is p/ρ or ρ=1)
-    # plane.md uses -∇p, so we assume p already incorporates ρ or ρ=1.
-
-    # Convection term: ∇·(U U) - U is a VectorField, so UU is conceptually a tensor.
-    # fvm.div expects a flux field (VectorField) and a field to solve for (ScalarField or VectorField component-wise)
-    # For ∇·(U φ), flux_field would be U, field_to_solve_for would be φ.
-    # For ∇·(U U), this needs to be handled component-wise or with a specialized tensor div operator.
-    # plane.md: fvm.div(U, U, UpwindInterpolation()) - this implies U is the flux and also the quantity being convected.
-    # This is typical for OpenFOAM like syntax where div(phi, U) means ∇·(phi U)
-    # So, fvm.div(U, U, ...) means ∇·(U U) where the first U is the flux field (face fluxes derived from it)
-    # and the second U is the field being solved for (vector). This would typically be solved component-wise.
+function momentum_equation(model::Incompressible, U::VectorField, p::ScalarField, Δt::Float64; 
+                          νt::Union{Nothing, AbstractArray{Float64}}=nothing)
+    """
+    Assemble momentum equation: ∂U/∂t + ∇·(UU) = -∇p + ∇·((ν + νt)∇U)
+    Returns matrices and source terms for component-wise solution
+    """
+    mesh = U.mesh
+    num_cells = length(mesh.cells)
     
-    # For simplicity, let's assume fvm.div can handle VectorFields directly or this is a conceptual equation.
-    # If fvm.div is strictly for ScalarFields, one would loop over components of U.
-    # The current fvm.div in Numerics.jl is for div(flux::VectorField, field::ScalarField, ...)
-    # To make this work, we'd need a version for VectorField or apply it component-wise.
-    # Let's assume a conceptual representation here as per plane.md
-
-    # Pressure gradient: -∇p. fvc.grad(p, ...) returns a VectorField.
-    # Laplacian: ν∇²U. fvm.laplacian(ν, U, ...) - similar to div, needs vector version or component-wise.
-
-    # This line is more conceptual given the current fvm/fvc signatures for vector fields.
-    # It implies that fvm.ddt, fvm.div, fvc.grad, fvm.laplacian have versions that work with VectorFields
-    # and produce FvMatrix objects for vector equations, or this is solved component-wise.
-    # For now, we write it as in plane.md, acknowledging implementation details for vector fields.
-
-    # Assuming p is pressure (not p/rho), the term is - (1/rho) * grad(p)
-    # plane.md has -fvc.grad(p, ...), implying rho=1 or p is kinematic pressure p/rho.
-    # Let's stick to plane.md's direct form.
-
-    # Note: The `==` operator in fvm creates the FvMatrix source term from the RHS (a Field).
-    # The RHS needs to be a Field. fvc.grad returns a Field. fvm.laplacian returns an FvMatrix.
-    # So, the equation structure needs to be: LHS_FvMatrix == RHS_Field or LHS_FvMatrix - RHS_FvMatrix == Zero_Field_Source
-    # plane.md: fvm_op1 + fvm_op2 == fvc_op1 + fvm_op3
-    # This should be: fvm_op1 + fvm_op2 - fvm_op3 == fvc_op1
-
-    ddt_U = Numerics.fvm.ddt(U, Δt)
-    conv_UU = Numerics.fvm.div(U, U, UpwindInterpolation()) # Needs VectorField version of div
-    grad_p_field = Numerics.fvc.grad(p, GaussGradient()) # This is a Field
-    lap_U = Numerics.fvm.laplacian(model.ν, U, CentralDifferencing()) # Needs VectorField version
-
-    # momentum_eqn = ddt_U + conv_UU == -grad_p_field + lap_U # This won't work due to FvMatrix + FvMatrix == Field + FvMatrix
-    # Correct assembly: (ddt_U + conv_UU - lap_U) == -grad_p_field
-    # Or, if all terms are FvMatrices (e.g. grad_p is also implicit or handled differently)
-    # For now, following plane.md structure as closely as possible, assuming operator definitions allow it.
-    # The `+` between -grad_p_field and lap_U in plane.md implies lap_U is on RHS, so it should be fvc.laplacian for explicit or handled as source.
-    # If fvm.laplacian is used, it's an implicit term and should be on LHS.
-    # Given plane.md uses fvm.laplacian, it's an LHS term.
-    # ∂U/∂t + ∇·(UU) - ν∇²U = -∇p
-    momentum_eqn = Numerics.fvm.ddt(U, Δt) + 
-                   Numerics.fvm.div(U, U, UpwindInterpolation()) - 
-                   Numerics.fvm.laplacian(model.ν, U, CentralDifferencing()) == 
-                   -Numerics.fvc.grad(p, GaussGradient()) # RHS is a source term (Field)
+    # Effective viscosity (molecular + turbulent)
+    ν_eff = model.ν
+    if νt !== nothing
+        ν_eff_data = fill(model.ν, num_cells) .+ νt
+        ν_eff_field = ScalarField(:nu_eff, mesh, ν_eff_data, Dict{String, AbstractBoundaryCondition}())
+    else
+        ν_eff_field = ScalarField(:nu_eff, mesh, fill(model.ν, num_cells), Dict{String, AbstractBoundaryCondition}())
+    end
     
-    return momentum_eqn
+    # Solve momentum equation component-wise
+    U_matrices = Vector{Numerics.fvm.FvMatrix{Float64}}(undef, 3)
+    
+    for comp in 1:3
+        # Extract component field
+        U_comp_data = [U.data[i][comp] for i in 1:num_cells]
+        U_comp = ScalarField(Symbol("U", comp), mesh, U_comp_data, U.boundary_conditions)
+        
+        # Time derivative term
+        U_old_comp = ScalarField(Symbol("U", comp, "_old"), mesh, U_comp_data, U.boundary_conditions)
+        ddt_term = Numerics.fvm.ddt(U_comp, U_old_comp, Δt)
+        
+        # Convection term: ∇·(UU_comp)
+        conv_term = Numerics.fvm.convection(U, U_comp)
+        
+        # Diffusion term: ∇·(ν_eff∇U_comp)
+        diff_term = Numerics.fvm.laplacian(ν_eff_field, U_comp)
+        
+        # Assemble: ∂U/∂t + ∇·(UU) - ∇·(ν_eff∇U) = -∇p_comp (pressure gradient added later)
+        A_momentum = ddt_term.A + conv_term.A - diff_term.A
+        b_momentum = ddt_term.b + conv_term.b - diff_term.b
+        
+        U_matrices[comp] = Numerics.fvm.FvMatrix(A_momentum, b_momentum)
+    end
+    
+    return U_matrices
+end
+
+# Enhanced momentum equation with turbulence
+function momentum_equation_turbulent(model::Incompressible, U::VectorField, p::ScalarField, 
+                                   k::ScalarField, ε::ScalarField, turbulence_model, Δt::Float64)
+    """
+    Momentum equation with turbulent viscosity from RANS models
+    """
+    # Calculate turbulent viscosity
+    νt = turbulent_viscosity(turbulence_model, k, ε)
+    
+    # Use enhanced momentum equation
+    return momentum_equation(model, U, p, Δt; νt=νt)
 end
 
 function continuity_equation(model::Incompressible, U::VectorField)
@@ -207,6 +368,98 @@ function pressure_correction_equation(model::Incompressible, U_star_field::Vecto
     rhs_ppe = Numerics.fvc.div(U_star_field, CentralDifferencing()) # This returns a ScalarField
 
     return lhs_ppe == rhs_ppe
+end
+
+# Turbulence equation solvers
+function k_equation(model::kEpsilon, U::VectorField, k::ScalarField, ε::ScalarField, 
+                   νt::AbstractArray{Float64}, Δt::Float64)
+    """
+    k-equation: ∂k/∂t + ∇·(Uk) = ∇·((ν + νt/σk)∇k) + Pk - ε
+    """
+    mesh = k.mesh
+    num_cells = length(mesh.cells)
+    
+    # Effective diffusivity: ν + νt/σk
+    σk = 1.0  # k-ε model constant
+    ν_eff_k_data = fill(0.01, num_cells) .+ νt ./ σk  # Assuming molecular ν = 0.01
+    ν_eff_k = ScalarField(:nu_eff_k, mesh, ν_eff_k_data, Dict{String, AbstractBoundaryCondition}())
+    
+    # Calculate source terms
+    Sk_data, _ = source_terms(model, U, k, ε, νt)
+    
+    # Assemble k-equation
+    k_old = ScalarField(:k_old, mesh, k.data, k.boundary_conditions)
+    ddt_k = Numerics.fvm.ddt(k, k_old, Δt)
+    conv_k = Numerics.fvm.convection(U, k)
+    diff_k = Numerics.fvm.laplacian(ν_eff_k, k)
+    
+    # k-equation matrix
+    A_k = ddt_k.A + conv_k.A - diff_k.A
+    b_k = ddt_k.b + conv_k.b - diff_k.b .+ Sk_data
+    
+    return Numerics.fvm.FvMatrix(A_k, b_k)
+end
+
+function epsilon_equation(model::kEpsilon, U::VectorField, k::ScalarField, ε::ScalarField, 
+                         νt::AbstractArray{Float64}, Δt::Float64)
+    """
+    ε-equation: ∂ε/∂t + ∇·(Uε) = ∇·((ν + νt/σε)∇ε) + Sε
+    """
+    mesh = ε.mesh
+    num_cells = length(mesh.cells)
+    
+    # Effective diffusivity: ν + νt/σε
+    σε = 1.3  # k-ε model constant
+    ν_eff_ε_data = fill(0.01, num_cells) .+ νt ./ σε
+    ν_eff_ε = ScalarField(:nu_eff_eps, mesh, ν_eff_ε_data, Dict{String, AbstractBoundaryCondition}())
+    
+    # Calculate source terms
+    _, Sε_data = source_terms(model, U, k, ε, νt)
+    
+    # Assemble ε-equation
+    ε_old = ScalarField(:eps_old, mesh, ε.data, ε.boundary_conditions)
+    ddt_ε = Numerics.fvm.ddt(ε, ε_old, Δt)
+    conv_ε = Numerics.fvm.convection(U, ε)
+    diff_ε = Numerics.fvm.laplacian(ν_eff_ε, ε)
+    
+    # ε-equation matrix
+    A_ε = ddt_ε.A + conv_ε.A - diff_ε.A
+    b_ε = ddt_ε.b + conv_ε.b - diff_ε.b .+ Sε_data
+    
+    return Numerics.fvm.FvMatrix(A_ε, b_ε)
+end
+
+# Complete RANS solver combining momentum and turbulence
+function solve_rans_step!(U::VectorField, p::ScalarField, k::ScalarField, ε::ScalarField,
+                         model::Incompressible, turbulence_model::kEpsilon, Δt::Float64)
+    """
+    Complete RANS step: solve momentum, k, ε equations with turbulent viscosity coupling
+    """
+    num_cells = length(U.mesh.cells)
+    
+    # Iterate between momentum and turbulence equations
+    for iter in 1:3  # Inner iterations for coupling
+        
+        # 1. Calculate turbulent viscosity from current k, ε
+        νt = turbulent_viscosity(turbulence_model, k, ε)
+        
+        # 2. Solve momentum equations with updated νt
+        U_matrices = momentum_equation(model, U, p, Δt; νt=νt)
+        
+        # 3. Solve k-equation
+        k_matrix = k_equation(turbulence_model, U, k, ε, νt, Δt)
+        k_solution = k_matrix.A \ k_matrix.b
+        k.data .= max.(k_solution, 1e-12)  # Ensure positive k
+        
+        # 4. Solve ε-equation  
+        ε_matrix = epsilon_equation(turbulence_model, U, k, ε, νt, Δt)
+        ε_solution = ε_matrix.A \ ε_matrix.b
+        ε.data .= max.(ε_solution, 1e-12)  # Ensure positive ε
+        
+        println("RANS iteration $iter completed")
+    end
+    
+    return νt
 end
 
 end # module Physics

@@ -6,7 +6,8 @@ export read_mesh, write_solution # write_field was exported but not defined
 export decompose_mesh, DomainDecomposition # reconstruct_field was exported but not defined
 export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
 
-using ..Core
+using ..CFDCore
+using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, UnstructuredMesh, StructuredMesh, TensorField
 using ..Numerics # For fvc, fvm, etc. if used by utility functions implicitly
 using WriteVTK # For VTKWriter
 using HDF5     # For HDF5 I/O
@@ -14,14 +15,285 @@ using MPI      # For Parallel utilities
 using Printf   # For @sprintf
 using StaticArrays # For SVector in calculate_forces
 
-include("OpenFOAMMeshReader.jl")
-using .OpenFOAMMeshReader
+# include("OpenFOAMMeshReader.jl")
+# using .OpenFOAMMeshReader
 
+function read_openfoam_mesh(case_dir::String)::AbstractMesh
+    """
+    Read OpenFOAM polyMesh format from case directory.
+    Expects mesh files in constant/polyMesh/
+    """
+    polymesh_dir = joinpath(case_dir, "constant", "polyMesh")
+    
+    if !isdir(polymesh_dir)
+        error("polyMesh directory not found: $polymesh_dir")
+    end
+    
+    # Read mesh files
+    points = read_openfoam_points(joinpath(polymesh_dir, "points"))
+    faces = read_openfoam_faces(joinpath(polymesh_dir, "faces"))
+    owner = read_openfoam_owner(joinpath(polymesh_dir, "owner"))
+    neighbor = read_openfoam_neighbor(joinpath(polymesh_dir, "neighbour"))
+    boundary_patches = read_openfoam_boundary(joinpath(polymesh_dir, "boundary"))
+    
+    # Build mesh connectivity
+    return build_unstructured_mesh(points, faces, owner, neighbor, boundary_patches)
+end
+
+function read_openfoam_points(filepath::String)
+    """Read OpenFOAM points file - coordinates of mesh vertices"""
+    if !isfile(filepath)
+        error("Points file not found: $filepath")
+    end
+    
+    lines = readlines(filepath)
+    points = SVector{3,Float64}[]
+    
+    # Find start of point data (after header)
+    start_idx = 1
+    for (i, line) in enumerate(lines)
+        if occursin("(", line) && !occursin("FoamFile", line)
+            start_idx = i + 1
+            break
+        end
+    end
+    
+    # Parse points
+    for i in start_idx:length(lines)
+        line = strip(lines[i])
+        if startswith(line, "(") && endswith(line, ")")
+            # Remove parentheses and parse coordinates
+            coords_str = line[2:end-1]
+            coords = parse.(Float64, split(coords_str))
+            if length(coords) == 3
+                push!(points, SVector{3,Float64}(coords...))
+            end
+        elseif line == ")"
+            break
+        end
+    end
+    
+    return points
+end
+
+function read_openfoam_faces(filepath::String)
+    """Read OpenFOAM faces file - face-to-vertex connectivity"""
+    if !isfile(filepath)
+        error("Faces file not found: $filepath")
+    end
+    
+    lines = readlines(filepath)
+    faces = Vector{Int}[]
+    
+    # Find start of face data
+    start_idx = 1
+    for (i, line) in enumerate(lines)
+        if occursin("(", line) && !occursin("FoamFile", line)
+            start_idx = i + 1
+            break
+        end
+    end
+    
+    # Parse faces
+    for i in start_idx:length(lines)
+        line = strip(lines[i])
+        if occursin("(", line) && occursin(")", line)
+            # Extract face vertices
+            face_match = match(r"\\d+\\((.+)\\)", line)
+            if face_match !== nothing
+                vertices_str = face_match.captures[1]
+                vertices = parse.(Int, split(vertices_str)) .+ 1  # Convert to 1-based indexing
+                push!(faces, vertices)
+            end
+        elseif line == ")"
+            break
+        end
+    end
+    
+    return faces
+end
+
+function read_openfoam_owner(filepath::String)
+    """Read OpenFOAM owner file - face owner cells"""
+    if !isfile(filepath)
+        error("Owner file not found: $filepath")
+    end
+    
+    lines = readlines(filepath)
+    owners = Int[]
+    
+    # Find start of data
+    start_idx = 1
+    for (i, line) in enumerate(lines)
+        if occursin("(", line) && !occursin("FoamFile", line)
+            start_idx = i + 1
+            break
+        end
+    end
+    
+    # Parse owner indices
+    for i in start_idx:length(lines)
+        line = strip(lines[i])
+        if !isempty(line) && all(isdigit, line)
+            push!(owners, parse(Int, line) + 1)  # Convert to 1-based indexing
+        elseif line == ")"
+            break
+        end
+    end
+    
+    return owners
+end
+
+function read_openfoam_neighbor(filepath::String)
+    """Read OpenFOAM neighbour file - face neighbor cells"""
+    if !isfile(filepath)
+        # Neighbor file may not exist for some meshes
+        return Int[]
+    end
+    
+    lines = readlines(filepath)
+    neighbors = Int[]
+    
+    # Find start of data
+    start_idx = 1
+    for (i, line) in enumerate(lines)
+        if occursin("(", line) && !occursin("FoamFile", line)
+            start_idx = i + 1
+            break
+        end
+    end
+    
+    # Parse neighbor indices
+    for i in start_idx:length(lines)
+        line = strip(lines[i])
+        if !isempty(line) && all(isdigit, line)
+            push!(neighbors, parse(Int, line) + 1)  # Convert to 1-based indexing
+        elseif line == ")"
+            break
+        end
+    end
+    
+    return neighbors
+end
+
+function read_openfoam_boundary(filepath::String)
+    """Read OpenFOAM boundary file - boundary patch definitions"""
+    if !isfile(filepath)
+        error("Boundary file not found: $filepath")
+    end
+    
+    boundary_patches = Dict{String, Vector{Int}}()
+    
+    # For now, return empty boundary dict - would need full parser
+    # This is a simplified version
+    println("Warning: OpenFOAM boundary parsing not fully implemented")
+    
+    return boundary_patches
+end
+
+function build_unstructured_mesh(points::Vector{SVector{3,Float64}}, 
+                                face_vertices::Vector{Vector{Int}},
+                                owners::Vector{Int}, 
+                                neighbors::Vector{Int},
+                                boundary_patches::Dict{String, Vector{Int}})
+    """
+    Build UnstructuredMesh from OpenFOAM mesh data
+    """
+    # Create nodes
+    nodes = [Node{Float64,3}(i, points[i], false) for i in 1:length(points)]
+    
+    # Determine number of cells (max of owner/neighbor indices)
+    num_cells = max(maximum(owners), isempty(neighbors) ? 0 : maximum(neighbors))
+    
+    # Create basic face and cell structures (simplified)
+    faces = Face{Float64,3}[]
+    cells = Cell{Float64,3}[]
+    
+    # Build faces
+    for (face_idx, vertices) in enumerate(face_vertices)
+        owner_idx = owners[face_idx]
+        neighbor_idx = length(neighbors) >= face_idx ? neighbors[face_idx] : 0
+        
+        # Calculate face center (simplified)
+        face_center = sum(points[v] for v in vertices) / length(vertices)
+        
+        # Calculate face normal (simplified for triangular/quad faces)
+        if length(vertices) >= 3
+            v1 = points[vertices[2]] - points[vertices[1]]
+            v2 = points[vertices[3]] - points[vertices[1]]
+            normal = normalize(cross(v1, v2))
+        else
+            normal = SVector(1.0, 0.0, 0.0)  # Default normal
+        end
+        
+        # Calculate face area (simplified)
+        area = norm(cross(v1, v2)) / 2.0
+        
+        is_boundary = (neighbor_idx == 0)
+        
+        face = Face{Float64,3}(
+            face_idx,
+            vertices,
+            owner_idx,
+            neighbor_idx,
+            face_center,
+            normal,
+            area,
+            is_boundary
+        )
+        
+        push!(faces, face)
+    end
+    
+    # Create basic cells (simplified - would need proper volume calculation)
+    for cell_idx in 1:num_cells
+        # Find cell center (average of face centers)
+        cell_faces = [f for f in faces if f.owner == cell_idx || f.neighbor == cell_idx]
+        if !isempty(cell_faces)
+            center = sum(f.center for f in cell_faces) / length(cell_faces)
+            volume = 1.0  # Placeholder - would need proper calculation
+        else
+            center = SVector(0.0, 0.0, 0.0)
+            volume = 1.0
+        end
+        
+        cell = Cell{Float64,3}(
+            cell_idx,
+            Int[],  # face_indices - would need to populate
+            center,
+            volume
+        )
+        
+        push!(cells, cell)
+    end
+    
+    # Build connectivity (simplified)
+    cell_to_cell = [Int[] for _ in 1:num_cells]
+    face_to_cell = [(f.owner, f.neighbor) for f in faces]
+    
+    # Calculate bounding box
+    min_coords = minimum(points)
+    max_coords = maximum(points)
+    bbox = (min_coords, max_coords)
+    
+    # Create mesh
+    mesh = UnstructuredMesh{Float64,3}(
+        nodes,
+        faces, 
+        cells,
+        boundary_patches,
+        cell_to_cell,
+        face_to_cell,
+        bbox
+    )
+    
+    return mesh
+end
 
 function read_gmsh_mesh(filename::String)::AbstractMesh
     println("Placeholder: read_gmsh_mesh for filename $filename. Implement Gmsh parsing.")
-    # For now, returns a dummy mesh
-    return construct_unstructured_mesh([SVector(0.0,0.0,0.0)], [[1,2,3]], [1], [0], Dict())
+    # For now, returns a dummy mesh - need proper constructor
+    error("GMSH mesh reading not implemented yet")
 end
 
 function mesh_to_vtk(mesh::AbstractMesh)

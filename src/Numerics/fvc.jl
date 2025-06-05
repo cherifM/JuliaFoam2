@@ -1,7 +1,8 @@
 # src/Numerics/fvc.jl
 module fvc
 
-import ...Core     # Access to CFD.Core (e.g., ScalarField, VectorField, mesh types)
+import ...CFDCore     # Access to CFD.CFDCore (e.g., ScalarField, VectorField, mesh types)
+using ...CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..Numerics  # Access to types in the outer Numerics module (e.g., GaussGradient, LinearInterpolation)
 using LinearAlgebra
 using SparseArrays
@@ -254,7 +255,7 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
     return face_values
 end
 
-function div_face_flux(face_flux_data::Vector{TF}, mesh::M, scheme::AbstractDivergenceScheme, base_field_name::Symbol, original_bcs::Dict{String, Core.AbstractBoundaryCondition}) where {TF <: Number, M <: AbstractMesh}
+function div_face_flux(face_flux_data::Vector{TF}, mesh::M, scheme::AbstractDivergenceScheme, base_field_name::Symbol, original_bcs::Dict{String, AbstractBoundaryCondition}) where {TF <: Number, M <: AbstractMesh}
     num_cells = length(mesh.cells)
     div_data = zeros(TF, num_cells)
 

@@ -1,12 +1,19 @@
 # src/Numerics/fvm.jl
 module fvm
 
-using ..Core # Access to Mesh, Field, BoundaryCondition types
+using ...CFDCore # Access to Mesh, Field, BoundaryCondition types
+using ...CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, DirichletBC, NeumannBC
 using SparseArrays
 using LinearAlgebra
 
 # Placeholder for scheme types if specific fvm schemes are needed.
 # For now, we assume schemes like CentralDifferencing might be implicitly used or passed.
+
+# Matrix type for finite volume discretization
+struct FvMatrix{T}
+    A::SparseMatrixCSC{T,Int}
+    b::Vector{T}
+end
 
 """
     laplacian(gamma::Number, field::ScalarField)
@@ -63,7 +70,7 @@ function laplacian(gamma_val::Number, phi_field::ScalarField; current_time::Floa
 
             coeff_bc = gamma_val * face.area / dist_to_face
 
-            if typeof(bc) == DirichletBC
+            if bc isa DirichletBC
                 # Contribution to A[P,P] * φ_P = ... - γ * φ_face / δ_P * Area_f
                 # A_pp contribution: - γ * Area_f / δ_P
                 push!(I, owner_cell_idx); push!(J, owner_cell_idx); push!(V, -coeff_bc)
@@ -71,7 +78,7 @@ function laplacian(gamma_val::Number, phi_field::ScalarField; current_time::Floa
                 # Source term part: γ * bc.value * Area_f / δ_P
                 b[owner_cell_idx] += coeff_bc * bc.value(face.center..., current_time)
 
-            elseif typeof(bc) == NeumannBC
+            elseif bc isa NeumannBC
                 # Gradient boundary condition: (∇φ ⋅ n)_face = g_spec
                 # Flux term: γ * g_spec * Area_f
                 # This is a source term for the owner cell equation.
@@ -109,14 +116,14 @@ function laplacian(gamma_val::Number, phi_field::ScalarField; current_time::Floa
     # The sparse constructor automatically sums V values for duplicate (I,J) pairs.
     A = sparse(I, J, V, num_cells, num_cells)
 
-    return A, b
+    return FvMatrix(A, b)
 end
 
 function laplacian(gamma_field::ScalarField, phi_field::ScalarField; current_time::Float64 = 0.0)
     # TODO: Implement version where gamma is also a field.
     # This would involve interpolating gamma to face centers.
     if all(g -> g == gamma_field.data[1], gamma_field.data)
-        return laplacian(gamma_field.data[1], phi_field, current_time=current_time)
+        return laplacian(gamma_field.data[1], phi_field; current_time=current_time)
     else
         error("fvm.laplacian with spatially varying gamma (ScalarField) is not yet implemented.")
     end
@@ -158,7 +165,9 @@ function div_flux(face_total_flux_field::ScalarField, mesh::AbstractMesh)
             s[face.neighbor] -= flux_val_at_face
         end
     end
-    return s
+    # Convert to FvMatrix format with zero matrix (this is a pure source term)
+    A = spzeros(Float64, num_cells, num_cells)
+    return FvMatrix(A, s)
 end
 
 """
@@ -184,8 +193,175 @@ function ddt(phi_field::ScalarField, phi_old_field::ScalarField, Δt::Float64)
     A_diag_coeffs = (1.0 / Δt) .* ones(num_cells)
     b_source_terms = (1.0 / Δt) .* phi_old_field.data # data is assumed to be cell-centered values
     
-    return A_diag_coeffs, b_source_terms
+    # Build diagonal matrix for time derivative
+    A = spdiagm(A_diag_coeffs)
+    return FvMatrix(A, b_source_terms)
 end
 
+
+"""
+    grad(field::ScalarField)
+
+Constructs the sparse matrix `A` and source vector `b` for the implicit discretization
+of the gradient term: ∇φ.
+Returns an FvMatrix where the solution represents the gradient at cell centers.
+"""
+function grad(phi_field::ScalarField; current_time::Float64 = 0.0)
+    mesh = phi_field.mesh
+    num_cells = length(mesh.cells)
+    
+    # For gradient, we need to solve for gradient components at cell centers
+    # This creates a system where Ax = b and x contains gradient values
+    # The implementation here is simplified - full implementation would handle
+    # proper gradient reconstruction schemes
+    
+    I = Int[] 
+    J = Int[] 
+    V = Float64[] 
+    b = zeros(Float64, num_cells)
+    
+    # Simple Green-Gauss gradient reconstruction
+    for cell_idx in 1:num_cells
+        cell = mesh.cells[cell_idx]
+        
+        # Diagonal coefficient (for stability)
+        push!(I, cell_idx); push!(J, cell_idx); push!(V, 1.0)
+        
+        # Gradient contribution from faces
+        gradient_contribution = 0.0
+        for face_idx in 1:length(mesh.faces)
+            face = mesh.faces[face_idx]
+            
+            if face.owner == cell_idx
+                # This face belongs to current cell
+                if face.boundary
+                    # Boundary face - use boundary value
+                    bc = nothing
+                    for (patch_name, faces_indices) in mesh.boundaries
+                        if face_idx in faces_indices
+                            bc = phi_field.boundary_conditions[patch_name]
+                            break
+                        end
+                    end
+                    
+                    if bc isa DirichletBC
+                        face_value = bc.value(face.center..., current_time)
+                        gradient_contribution += face_value * norm(face.normal)
+                    end
+                else
+                    # Internal face - use neighbor value
+                    neighbor_idx = face.neighbor
+                    # Contribution: (phi_neighbor - phi_owner) * face_area / distance
+                    push!(I, cell_idx); push!(J, neighbor_idx); push!(V, norm(face.normal) / cell.volume)
+                    push!(I, cell_idx); push!(J, cell_idx); push!(V, -norm(face.normal) / cell.volume)
+                end
+            end
+        end
+        
+        b[cell_idx] = gradient_contribution / cell.volume
+    end
+    
+    A = sparse(I, J, V, num_cells, num_cells)
+    return FvMatrix(A, b)
+end
+
+"""
+    div(face_flux::ScalarField, field::ScalarField, scheme::AbstractInterpolationScheme)
+
+Constructs the sparse matrix for implicit discretization of divergence term: ∇⋅(φU).
+This is used for convection terms in transport equations.
+"""
+function div(face_flux::ScalarField, phi_field::ScalarField; scheme=nothing)
+    mesh = phi_field.mesh
+    num_cells = length(mesh.cells)
+    
+    if length(face_flux.data) != length(mesh.faces)
+        error("face_flux data length does not match number of faces in mesh.")
+    end
+    
+    I = Int[]
+    J = Int[]
+    V = Float64[]
+    b = zeros(Float64, num_cells)
+    
+    # Iterate over faces to build convection matrix
+    for face_idx in 1:length(mesh.faces)
+        face = mesh.faces[face_idx]
+        flux = face_flux.data[face_idx]
+        
+        if face.boundary
+            # Boundary face
+            owner_idx = face.owner
+            
+            # Find boundary condition
+            bc = nothing
+            for (patch_name, faces_indices) in mesh.boundaries
+                if face_idx in faces_indices
+                    bc = phi_field.boundary_conditions[patch_name]
+                    break
+                end
+            end
+            
+            if bc isa DirichletBC
+                # Fixed value boundary
+                boundary_value = bc.value(face.center..., 0.0)
+                b[owner_idx] += flux * boundary_value
+            end
+        else
+            # Internal face - use upwind scheme
+            owner_idx = face.owner
+            neighbor_idx = face.neighbor
+            
+            if flux > 0  # Flow from owner to neighbor
+                # Upwind: use owner value
+                push!(I, owner_idx); push!(J, owner_idx); push!(V, flux)
+                push!(I, neighbor_idx); push!(J, owner_idx); push!(V, -flux)
+            else  # Flow from neighbor to owner
+                # Upwind: use neighbor value
+                push!(I, owner_idx); push!(J, neighbor_idx); push!(V, flux)
+                push!(I, neighbor_idx); push!(J, neighbor_idx); push!(V, -flux)
+            end
+        end
+    end
+    
+    A = sparse(I, J, V, num_cells, num_cells)
+    return FvMatrix(A, b)
+end
+
+"""
+    convection(U_field::VectorField, phi_field::ScalarField)
+
+Constructs implicit discretization for convection term: ∇⋅(Uφ).
+This combines velocity field and scalar field for transport equations.
+"""
+function convection(U_field::VectorField, phi_field::ScalarField)
+    mesh = phi_field.mesh
+    num_faces = length(mesh.faces)
+    
+    # Calculate face fluxes from velocity field
+    face_flux_data = zeros(Float64, num_faces)
+    
+    for face_idx in 1:num_faces
+        face = mesh.faces[face_idx]
+        
+        if face.boundary
+            # Boundary face - use owner cell velocity
+            face_velocity = U_field.data[face.owner]
+            face_flux_data[face_idx] = dot(face_velocity, face.normal) * face.area
+        else
+            # Internal face - interpolate velocity
+            owner_velocity = U_field.data[face.owner]
+            neighbor_velocity = U_field.data[face.neighbor]
+            face_velocity = 0.5 * (owner_velocity + neighbor_velocity)
+            face_flux_data[face_idx] = dot(face_velocity, face.normal) * face.area
+        end
+    end
+    
+    # Create face flux field
+    face_flux = ScalarField(:face_flux, mesh, face_flux_data, Dict{String, AbstractBoundaryCondition}())
+    
+    # Use div operator with face fluxes
+    return div(face_flux, phi_field)
+end
 
 end # module fvm

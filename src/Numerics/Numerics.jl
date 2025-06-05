@@ -8,7 +8,7 @@ export LinearInterpolation, UpwindInterpolation, CentralDifferencing
 export DefaultFvcLaplacian, StandardConvectionScheme
 export fvc, fvm
 
-using ..Core # To access CFD.Core types like Field, ScalarField, AbstractMesh etc.
+using ..CFDCore # To access CFD.CFDCore types like Field, ScalarField, AbstractMesh etc.
 using LinearAlgebra
 using SparseArrays
 using StaticArrays # For SVector
@@ -42,7 +42,6 @@ end
 
 include("fvc.jl")
 
-# Finite Volume Method (fvm) - Implicit operations
 include("fvm.jl")
 
 end # module Numerics

@@ -1,0 +1,154 @@
+# Test suite for Numerics module
+using Test
+using CFD
+using CFD.CFDCore
+using CFD.Numerics
+using StaticArrays
+using SparseArrays
+using LinearAlgebra
+
+@testset "Numerics Tests" begin
+    
+    # Create a simple test mesh
+    function create_test_mesh()
+        nodes = [
+            Node{Float64,3}(1, SVector(0.0, 0.0, 0.0), false),
+            Node{Float64,3}(2, SVector(1.0, 0.0, 0.0), false),
+            Node{Float64,3}(3, SVector(1.0, 1.0, 0.0), false),
+            Node{Float64,3}(4, SVector(0.0, 1.0, 0.0), false)
+        ]
+        
+        faces = [
+            Face{Float64,3}(1, [1, 2], 1, 0, SVector(0.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
+            Face{Float64,3}(2, [2, 3], 1, 0, SVector(1.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true),
+            Face{Float64,3}(3, [3, 4], 1, 0, SVector(0.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
+            Face{Float64,3}(4, [4, 1], 1, 0, SVector(0.0, 0.5, 0.0), SVector(-1.0, 0.0, 0.0), 1.0, true)
+        ]
+        
+        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
+        
+        boundaries = Dict{String, Vector{Int}}("walls" => [1, 2, 3, 4])
+        
+        return UnstructuredMesh{Float64,3}(
+            nodes, faces, cells, boundaries,
+            [Int[]], [(1, 0), (1, 0), (1, 0), (1, 0)],
+            (SVector(0.0, 0.0, 0.0), SVector(1.0, 1.0, 0.0))
+        )
+    end
+    
+    @testset "FVM Module Tests" begin
+        mesh = create_test_mesh()
+        
+        # Test scalar field creation
+        T_data = [300.0]  # Temperature
+        T_bcs = Dict{String, AbstractBoundaryCondition}(
+            "walls" => DirichletBC((x, y, z, t) -> 350.0)
+        )
+        T = ScalarField(:temperature, mesh, T_data, T_bcs)
+        
+        @testset "Laplacian Operator" begin
+            # Test laplacian with constant coefficient
+            gamma = 0.1
+            fv_matrix = fvm.laplacian(gamma, T)
+            
+            @test typeof(fv_matrix) == fvm.FvMatrix{Float64}
+            @test size(fv_matrix.A) == (1, 1)
+            @test length(fv_matrix.b) == 1
+            
+            # Check that matrix is symmetric for pure laplacian
+            @test issymmetric(fv_matrix.A)
+        end
+        
+        @testset "Time Derivative" begin
+            T_old = ScalarField(:temperature_old, mesh, [295.0], T_bcs)
+            dt = 0.1
+            
+            fv_matrix = fvm.ddt(T, T_old, dt)
+            
+            @test typeof(fv_matrix) == fvm.FvMatrix{Float64}
+            @test fv_matrix.A[1, 1] ≈ 1.0 / dt
+            @test fv_matrix.b[1] ≈ 295.0 / dt
+        end
+        
+        @testset "Convection Operator" begin
+            # Create velocity field
+            U_data = [SVector(1.0, 0.0, 0.0)]
+            U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
+            
+            conv_matrix = fvm.convection(U, T)
+            @test typeof(conv_matrix) == fvm.FvMatrix{Float64}
+        end
+        
+        @testset "Gradient Operator" begin
+            grad_matrix = fvm.grad(T)
+            @test typeof(grad_matrix) == fvm.FvMatrix{Float64}
+        end
+    end
+    
+    @testset "FVC Module Tests" begin
+        mesh = create_test_mesh()
+        
+        # Test scalar field
+        phi_data = [100.0]
+        phi = ScalarField(:phi, mesh, phi_data, Dict{String, AbstractBoundaryCondition}())
+        
+        @testset "Gradient Operation" begin
+            grad_phi = fvc.grad(phi, GaussGradient())
+            @test typeof(grad_phi) == VectorField{SVector{3,Float64},3,typeof(mesh)}
+            @test length(grad_phi.data) == 1
+        end
+        
+        @testset "Divergence Operation" begin
+            U_data = [SVector(1.0, 1.0, 0.0)]
+            U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
+            
+            div_U = fvc.div(U, CentralDifferencing())
+            @test typeof(div_U) == ScalarField{Float64,3,typeof(mesh)}
+            @test length(div_U.data) == 1
+        end
+        
+        @testset "Interpolation Operation" begin
+            face_values = fvc.interpolate(phi, LinearInterpolation())
+            @test typeof(face_values) <: AbstractVector
+            @test length(face_values) == length(mesh.faces)
+        end
+    end
+    
+    @testset "Scheme Tests" begin
+        @test typeof(GaussGradient()) == GaussGradient
+        @test typeof(CentralDifferencing()) == CentralDifferencing
+        @test typeof(UpwindInterpolation()) == UpwindInterpolation
+        @test typeof(LinearInterpolation()) == LinearInterpolation
+    end
+    
+    @testset "Matrix Assembly" begin
+        mesh = create_test_mesh()
+        T_data = [300.0]
+        T_bcs = Dict{String, AbstractBoundaryCondition}(
+            "walls" => DirichletBC((x, y, z, t) -> 350.0)
+        )
+        T = ScalarField(:temperature, mesh, T_data, T_bcs)
+        
+        # Test complete equation assembly: ∂T/∂t + ∇·(UT) = ∇·(α∇T)
+        U_data = [SVector(1.0, 0.0, 0.0)]
+        U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
+        alpha = 0.1
+        dt = 0.01
+        
+        T_old = ScalarField(:T_old, mesh, [295.0], T_bcs)
+        alpha_field = ScalarField(:alpha, mesh, [alpha], Dict{String, AbstractBoundaryCondition}())
+        
+        # Assemble terms
+        ddt_term = fvm.ddt(T, T_old, dt)
+        conv_term = fvm.convection(U, T)
+        diff_term = fvm.laplacian(alpha_field, T)
+        
+        # Combined matrix: ∂T/∂t + ∇·(UT) - ∇·(α∇T) = 0
+        A_total = ddt_term.A + conv_term.A - diff_term.A
+        b_total = ddt_term.b + conv_term.b - diff_term.b
+        
+        @test size(A_total) == (1, 1)
+        @test length(b_total) == 1
+        @test A_total[1, 1] > 0  # Should be positive definite for stable schemes
+    end
+end
