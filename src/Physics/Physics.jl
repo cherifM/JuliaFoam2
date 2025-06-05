@@ -92,7 +92,7 @@ struct ThermalModel <: AbstractThermalModel
     β::Float64       # Thermal expansion coefficient (for buoyancy)
     T_ref::Float64   # Reference temperature
     
-    ThermalModel(Pr=0.71, Prt=0.9, β=0.0, T_ref=293.15) = new(Pr, Prt, β, T_ref)
+    ThermalModel(; Pr=0.71, Prt=0.9, β=0.0, T_ref=293.15) = new(Pr, Prt, β, T_ref)
 end
 
 # Model-specific functions

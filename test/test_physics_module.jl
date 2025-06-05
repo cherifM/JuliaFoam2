@@ -18,13 +18,13 @@ using LinearAlgebra
         ]
         
         faces = [
-            Face{Float64,3}(1, [1, 2], 1, 0, SVector(0.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
-            Face{Float64,3}(2, [2, 3], 1, 0, SVector(1.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true),
-            Face{Float64,3}(3, [3, 4], 1, 0, SVector(0.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
-            Face{Float64,3}(4, [4, 1], 1, 0, SVector(0.0, 0.5, 0.0), SVector(-1.0, 0.0, 0.0), 1.0, true)
+            Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, -1, true),
+            Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, -1, true),
+            Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, -1, true),
+            Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, -1, true)
         ]
         
-        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
+        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
         boundaries = Dict{String, Vector{Int}}("walls" => [1, 2, 3, 4])
         
         return UnstructuredMesh{Float64,3}(
@@ -37,15 +37,15 @@ using LinearAlgebra
     @testset "Flow Models" begin
         @testset "Incompressible Model" begin
             model = Incompressible(1.0, 0.01)  # ρ=1, ν=0.01
-            @test model.rho == 1.0
-            @test model.nu == 0.01
+            @test model.ρ == 1.0
+            @test model.ν == 0.01
         end
         
         @testset "Compressible Model" begin
-            model = Compressible(1.225, 287.0, 1.4)  # Air properties
-            @test model.rho == 1.225
+            model = Compressible(1.4, 287.0, 0.72)  # Air properties: γ, R, Pr
+            @test model.γ == 1.4
             @test model.R == 287.0
-            @test model.gamma == 1.4
+            @test model.Pr == 0.72
         end
     end
     

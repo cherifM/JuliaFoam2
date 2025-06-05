@@ -77,11 +77,28 @@ struct Field{T,N,M<:AbstractMesh} <: AbstractField{T,N}
     # Time levels for temporal schemes
     old::Union{Nothing, AbstractArray{T}}
     old_old::Union{Nothing, AbstractArray{T}}
+    
+    # Constructor with optional time levels
+    function Field{T,N,M}(name::Symbol, mesh::M, data::AbstractArray{T}, boundary_conditions::Dict{String, AbstractBoundaryCondition}, 
+                         old::Union{Nothing, AbstractArray{T}}=nothing, old_old::Union{Nothing, AbstractArray{T}}=nothing) where {T,N,M<:AbstractMesh{T,N}}
+        new{T,N,M}(name, mesh, data, boundary_conditions, old, old_old)
+    end
 end
 
 const ScalarField{T,N,M} = Field{T,N,M}
 const VectorField{T,N,M} = Field{SVector{N,T},N,M}
 const TensorField{T,N,M} = Field{SMatrix{N,N,T},N,M}
+
+# Convenience constructors for ScalarField and VectorField
+function ScalarField(name::Symbol, mesh::M, data::AbstractArray{T}, boundary_conditions::Dict{String, AbstractBoundaryCondition}, 
+                    old::Union{Nothing, AbstractArray{T}}=nothing, old_old::Union{Nothing, AbstractArray{T}}=nothing) where {T,N,M<:AbstractMesh{T,N}}
+    Field{T,N,M}(name, mesh, data, boundary_conditions, old, old_old)
+end
+
+function VectorField(name::Symbol, mesh::M, data::AbstractArray{SVector{N,T}}, boundary_conditions::Dict{String, AbstractBoundaryCondition}, 
+                    old::Union{Nothing, AbstractArray{SVector{N,T}}}=nothing, old_old::Union{Nothing, AbstractArray{SVector{N,T}}}=nothing) where {T,N,M<:AbstractMesh{T,N}}
+    Field{SVector{N,T},N,M}(name, mesh, data, boundary_conditions, old, old_old)
+end
 
 # Helper function to extract a scalar component field from a vector field
 """

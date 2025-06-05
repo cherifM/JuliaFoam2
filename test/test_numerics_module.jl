@@ -19,13 +19,13 @@ using LinearAlgebra
         ]
         
         faces = [
-            Face{Float64,3}(1, [1, 2], 1, 0, SVector(0.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
-            Face{Float64,3}(2, [2, 3], 1, 0, SVector(1.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true),
-            Face{Float64,3}(3, [3, 4], 1, 0, SVector(0.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
-            Face{Float64,3}(4, [4, 1], 1, 0, SVector(0.0, 0.5, 0.0), SVector(-1.0, 0.0, 0.0), 1.0, true)
+            Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
+            Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true),
+            Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
+            Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true)
         ]
         
-        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
+        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
         
         boundaries = Dict{String, Vector{Int}}("walls" => [1, 2, 3, 4])
         
@@ -44,7 +44,7 @@ using LinearAlgebra
         T_bcs = Dict{String, AbstractBoundaryCondition}(
             "walls" => DirichletBC((x, y, z, t) -> 350.0)
         )
-        T = ScalarField(:temperature, mesh, T_data, T_bcs)
+        T = Field{Float64,3,typeof(mesh)}(:temperature, mesh, T_data, T_bcs, nothing, nothing)
         
         @testset "Laplacian Operator" begin
             # Test laplacian with constant coefficient
@@ -60,7 +60,7 @@ using LinearAlgebra
         end
         
         @testset "Time Derivative" begin
-            T_old = ScalarField(:temperature_old, mesh, [295.0], T_bcs)
+            T_old = Field{Float64,3,typeof(mesh)}(:temperature_old, mesh, [295.0], T_bcs, nothing, nothing)
             dt = 0.1
             
             fv_matrix = fvm.ddt(T, T_old, dt)
@@ -73,7 +73,7 @@ using LinearAlgebra
         @testset "Convection Operator" begin
             # Create velocity field
             U_data = [SVector(1.0, 0.0, 0.0)]
-            U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
+            U = Field{SVector{3,Float64},3,typeof(mesh)}(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}(), nothing, nothing)
             
             conv_matrix = fvm.convection(U, T)
             @test typeof(conv_matrix) == fvm.FvMatrix{Float64}
@@ -90,7 +90,7 @@ using LinearAlgebra
         
         # Test scalar field
         phi_data = [100.0]
-        phi = ScalarField(:phi, mesh, phi_data, Dict{String, AbstractBoundaryCondition}())
+        phi = Field{Float64,3,typeof(mesh)}(:phi, mesh, phi_data, Dict{String, AbstractBoundaryCondition}(), nothing, nothing)
         
         @testset "Gradient Operation" begin
             grad_phi = fvc.grad(phi, GaussGradient())
@@ -100,7 +100,7 @@ using LinearAlgebra
         
         @testset "Divergence Operation" begin
             U_data = [SVector(1.0, 1.0, 0.0)]
-            U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
+            U = Field{SVector{3,Float64},3,typeof(mesh)}(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}(), nothing, nothing)
             
             div_U = fvc.div(U, CentralDifferencing())
             @test typeof(div_U) == ScalarField{Float64,3,typeof(mesh)}
@@ -127,16 +127,16 @@ using LinearAlgebra
         T_bcs = Dict{String, AbstractBoundaryCondition}(
             "walls" => DirichletBC((x, y, z, t) -> 350.0)
         )
-        T = ScalarField(:temperature, mesh, T_data, T_bcs)
+        T = Field{Float64,3,typeof(mesh)}(:temperature, mesh, T_data, T_bcs, nothing, nothing)
         
         # Test complete equation assembly: ∂T/∂t + ∇·(UT) = ∇·(α∇T)
         U_data = [SVector(1.0, 0.0, 0.0)]
-        U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
+        U = Field{SVector{3,Float64},3,typeof(mesh)}(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}(), nothing, nothing)
         alpha = 0.1
         dt = 0.01
         
-        T_old = ScalarField(:T_old, mesh, [295.0], T_bcs)
-        alpha_field = ScalarField(:alpha, mesh, [alpha], Dict{String, AbstractBoundaryCondition}())
+        T_old = Field{Float64,3,typeof(mesh)}(:T_old, mesh, [295.0], T_bcs, nothing, nothing)
+        alpha_field = Field{Float64,3,typeof(mesh)}(:alpha, mesh, [alpha], Dict{String, AbstractBoundaryCondition}(), nothing, nothing)
         
         # Assemble terms
         ddt_term = fvm.ddt(T, T_old, dt)

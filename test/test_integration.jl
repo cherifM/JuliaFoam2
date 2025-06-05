@@ -25,22 +25,22 @@ using LinearAlgebra
             
             faces = [
                 # Bottom boundary
-                Face{Float64,3}(1, [1, 2], 1, 0, SVector(0.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
-                Face{Float64,3}(2, [2, 3], 2, 0, SVector(1.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
+                Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
+                Face{Float64,3}(2, [2, 3], SVector(1.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 2, 0, true),
                 # Internal face
-                Face{Float64,3}(3, [2, 5], 1, 2, SVector(1.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, false),
+                Face{Float64,3}(3, [2, 5], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 2, false),
                 # Top boundary
-                Face{Float64,3}(4, [4, 5], 1, 0, SVector(0.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
-                Face{Float64,3}(5, [5, 6], 2, 0, SVector(1.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
+                Face{Float64,3}(4, [4, 5], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
+                Face{Float64,3}(5, [5, 6], SVector(1.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 2, 0, true),
                 # Left inlet
-                Face{Float64,3}(6, [1, 4], 1, 0, SVector(0.0, 0.5, 0.0), SVector(-1.0, 0.0, 0.0), 1.0, true),
+                Face{Float64,3}(6, [1, 4], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true),
                 # Right outlet
-                Face{Float64,3}(7, [3, 6], 2, 0, SVector(2.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true)
+                Face{Float64,3}(7, [3, 6], SVector(2.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 2, 0, true)
             ]
             
             cells = [
-                Cell{Float64,3}(1, [1, 3, 4, 6], SVector(0.5, 0.5, 0.0), 1.0),
-                Cell{Float64,3}(2, [2, 3, 5, 7], SVector(1.5, 0.5, 0.0), 1.0)
+                Cell{Float64,3}(1, [1, 2, 4, 5], [1, 3, 4, 6], SVector(0.5, 0.5, 0.0), 1.0),
+                Cell{Float64,3}(2, [2, 3, 5, 6], [2, 3, 5, 7], SVector(1.5, 0.5, 0.0), 1.0)
             ]
             
             boundaries = Dict{String, Vector{Int}}(
@@ -132,8 +132,8 @@ using LinearAlgebra
         # Simple heat transfer test case
         mesh = let
             nodes = [Node{Float64,3}(1, SVector(0.0, 0.0, 0.0), false)]
-            faces = [Face{Float64,3}(1, [1], 1, 0, SVector(0.0, 0.0, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true)]
-            cells = [Cell{Float64,3}(1, [1], SVector(0.0, 0.0, 0.0), 1.0)]
+            faces = [Face{Float64,3}(1, [1], SVector(0.0, 0.0, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true)]
+            cells = [Cell{Float64,3}(1, [1], [1], SVector(0.0, 0.0, 0.0), 1.0)]
             boundaries = Dict{String, Vector{Int}}("wall" => [1])
             
             UnstructuredMesh{Float64,3}(
@@ -218,13 +218,13 @@ using LinearAlgebra
             ]
             
             faces = [
-                Face{Float64,3}(1, [1, 2], 1, 0, SVector(0.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
-                Face{Float64,3}(2, [2, 3], 1, 0, SVector(1.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true),
-                Face{Float64,3}(3, [3, 4], 1, 0, SVector(0.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
-                Face{Float64,3}(4, [4, 1], 1, 0, SVector(0.0, 0.5, 0.0), SVector(-1.0, 0.0, 0.0), 1.0, true)
+                Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
+                Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true),
+                Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
+                Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true)
             ]
             
-            cells = [Cell{Float64,3}(1, [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
+            cells = [Cell{Float64,3}(1, [1, 2, 3, 4], [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
             boundaries = Dict{String, Vector{Int}}("walls" => [1, 2, 3, 4])
             
             UnstructuredMesh{Float64,3}(
@@ -267,7 +267,7 @@ using LinearAlgebra
         @test A_total[1, 1] > 0  # Should be stable
         
         # Test that solution is reasonable
-        T_solution = A_total \\ b_total
+        T_solution = A_total \ b_total
         @test T_solution[1] > 0  # Temperature should be positive
         @test T_solution[1] < 1000  # Should be reasonable
         
@@ -278,8 +278,8 @@ using LinearAlgebra
         # Test error handling for invalid inputs
         mesh = let
             nodes = [Node{Float64,3}(1, SVector(0.0, 0.0, 0.0), false)]
-            faces = [Face{Float64,3}(1, [1], 1, 0, SVector(0.0, 0.0, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true)]
-            cells = [Cell{Float64,3}(1, [1], SVector(0.0, 0.0, 0.0), 1.0)]
+            faces = [Face{Float64,3}(1, [1], SVector(0.0, 0.0, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true)]
+            cells = [Cell{Float64,3}(1, [1], [1], SVector(0.0, 0.0, 0.0), 1.0)]
             
             UnstructuredMesh{Float64,3}(
                 nodes, faces, cells, Dict{String, Vector{Int}}(),

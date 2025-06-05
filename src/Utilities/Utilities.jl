@@ -5,6 +5,7 @@ export MeshReader, VTKWriter # ParallelIO was exported but not defined in plane.
 export read_mesh, write_solution # write_field was exported but not defined
 export decompose_mesh, DomainDecomposition # reconstruct_field was exported but not defined
 export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
+export read_openfoam_mesh, read_openfoam_points, read_openfoam_faces, read_openfoam_owner
 
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, UnstructuredMesh, StructuredMesh, TensorField
@@ -14,6 +15,7 @@ using HDF5     # For HDF5 I/O
 using MPI      # For Parallel utilities
 using Printf   # For @sprintf
 using StaticArrays # For SVector in calculate_forces
+using LinearAlgebra: normalize, norm, cross # For vector operations
 
 # include("OpenFOAMMeshReader.jl")
 # using .OpenFOAMMeshReader
@@ -85,10 +87,10 @@ function read_openfoam_faces(filepath::String)
     lines = readlines(filepath)
     faces = Vector{Int}[]
     
-    # Find start of face data
+    # Find start of face data (look for standalone opening parenthesis)
     start_idx = 1
     for (i, line) in enumerate(lines)
-        if occursin("(", line) && !occursin("FoamFile", line)
+        if strip(line) == "("
             start_idx = i + 1
             break
         end
@@ -98,10 +100,10 @@ function read_openfoam_faces(filepath::String)
     for i in start_idx:length(lines)
         line = strip(lines[i])
         if occursin("(", line) && occursin(")", line)
-            # Extract face vertices
-            face_match = match(r"\\d+\\((.+)\\)", line)
+            # Extract face vertices - format: 4(1 12 133 122)
+            face_match = match(r"(\d+)\((.+?)\)", line)
             if face_match !== nothing
-                vertices_str = face_match.captures[1]
+                vertices_str = face_match.captures[2]  # Second capture group has the vertices
                 vertices = parse.(Int, split(vertices_str)) .+ 1  # Convert to 1-based indexing
                 push!(faces, vertices)
             end
@@ -233,13 +235,13 @@ function build_unstructured_mesh(points::Vector{SVector{3,Float64}},
         
         face = Face{Float64,3}(
             face_idx,
-            vertices,
-            owner_idx,
-            neighbor_idx,
-            face_center,
-            normal,
-            area,
-            is_boundary
+            vertices,          # nodes
+            face_center,       # center
+            area,              # area
+            normal,            # normal
+            owner_idx,         # owner
+            neighbor_idx,      # neighbor
+            is_boundary        # boundary
         )
         
         push!(faces, face)
@@ -259,6 +261,7 @@ function build_unstructured_mesh(points::Vector{SVector{3,Float64}},
         
         cell = Cell{Float64,3}(
             cell_idx,
+            Int[],  # nodes - would need to populate from faces
             Int[],  # face_indices - would need to populate
             center,
             volume

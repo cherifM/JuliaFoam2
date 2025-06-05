@@ -75,13 +75,13 @@ using StaticArrays
         ]
         
         faces = [
-            Face{Float64,3}(1, [1, 2], 1, 0, SVector(0.5, 0.0, 0.0), SVector(0.0, -1.0, 0.0), 1.0, true),
-            Face{Float64,3}(2, [2, 3], 1, 0, SVector(1.0, 0.5, 0.0), SVector(1.0, 0.0, 0.0), 1.0, true),
-            Face{Float64,3}(3, [3, 4], 1, 0, SVector(0.5, 1.0, 0.0), SVector(0.0, 1.0, 0.0), 1.0, true),
-            Face{Float64,3}(4, [4, 1], 1, 0, SVector(0.0, 0.5, 0.0), SVector(-1.0, 0.0, 0.0), 1.0, true)
+            Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
+            Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true),
+            Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
+            Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true)
         ]
         
-        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
+        cells = [Cell{Float64,3}(1, [1, 2, 3, 4], [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
         
         boundaries = Dict{String, Vector{Int}}(
             "wall" => [1, 2, 3, 4]
