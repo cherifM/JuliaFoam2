@@ -14,65 +14,8 @@ using MPI      # For Parallel utilities
 using Printf   # For @sprintf
 using StaticArrays # For SVector in calculate_forces
 
-# --- Placeholder functions for undefined elements from plane.md ---
-# These would need actual implementation based on specific mesh file formats.
-
-function read_openfoam_points(path::String)::Vector{SVector{3,Float64}}
-    println("Placeholder: read_openfoam_points for path $path. Implement parsing logic.")
-    return [SVector(0.0,0.0,0.0)] 
-end
-
-function read_openfoam_faces(path::String)::Vector{Vector{Int}}
-    println("Placeholder: read_openfoam_faces for path $path. Implement parsing logic.")
-    return [[1,2,3]] 
-end
-
-function read_openfoam_owner_neighbour(path::String)::Vector{Int}
-    println("Placeholder: read_openfoam_owner_neighbour for path $path. Implement parsing logic.")
-    return [1]
-end
-
-function read_openfoam_boundary_file(path::String)::Dict{String, Any}
-    println("Placeholder: read_openfoam_boundary_file for path $path. Implement parsing logic.")
-    # Example structure: Dict("wallName" => Dict(:type => :wall, :nFaces => 10, :startFace => 100))
-    return Dict{String,Any}()
-end
-
-function construct_unstructured_mesh(points_data::Vector{SVector{3,Float64}}, 
-                                     faces_data::Vector{Vector{Int}}, 
-                                     owner_data::Vector{Int}, 
-                                     neighbour_data::Vector{Int}, 
-                                     boundary_patches_data::Dict{String, Any})::UnstructuredMesh{Float64,3}
-    println("Placeholder: construct_unstructured_mesh. Implement mesh construction logic.")
-    # This function would create Node, Face, Cell objects and populate the UnstructuredMesh
-    num_nodes = length(points_data)
-    nodes = [Node(i, points_data[i], false) for i in 1:num_nodes] # Boundary flag needs proper logic
-
-    # Face construction needs more details (centers, areas, normals, owner/neighbor from raw data)
-    # Cell construction also needs details (nodes, faces, centers, volumes)
-    
-    dummy_nodes = [Node(1, SVector(0.0,0.0,0.0), false)]
-    dummy_faces = [Face(1, [1], SVector(0.0,0.0,0.0), 0.0, SVector(0.0,1.0,0.0), 1, 0, true)] # neighbor 0 for boundary
-    dummy_cells = [Cell(1, [1], [1], SVector(0.0,0.0,0.0), 1.0)]
-    dummy_boundaries = Dict{String, Vector{Int}}("defaultPatch" => [1])
-    
-    return UnstructuredMesh{Float64, 3}(
-        dummy_nodes, dummy_faces, dummy_cells, dummy_boundaries,
-        Vector{Vector{Int}}(), Vector{Tuple{Int,Int}}(), 
-        (SVector(0.0,0.0,0.0), SVector(1.0,1.0,1.0))
-    )
-end
-
-function read_openfoam_mesh(case_dir::String)::UnstructuredMesh{Float64,3}
-    println("Reading OpenFOAM mesh from directory: $case_dir")
-    points = read_openfoam_points(joinpath(case_dir, "constant/polyMesh/points"))
-    faces_raw = read_openfoam_faces(joinpath(case_dir, "constant/polyMesh/faces")) # Raw face-node connectivity
-    owner = read_openfoam_owner_neighbour(joinpath(case_dir, "constant/polyMesh/owner"))
-    neighbour = read_openfoam_owner_neighbour(joinpath(case_dir, "constant/polyMesh/neighbour"))
-    boundary_info = read_openfoam_boundary_file(joinpath(case_dir, "constant/polyMesh/boundary"))
-    
-    return construct_unstructured_mesh(points, faces_raw, owner, neighbour, boundary_info)
-end
+include("OpenFOAMMeshReader.jl")
+using .OpenFOAMMeshReader
 
 
 function read_gmsh_mesh(filename::String)::AbstractMesh
