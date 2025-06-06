@@ -36,19 +36,20 @@ Complete CFD simulation in under 20 lines:
 using CFD
 
 # Auto-create case with mesh (1 line!)
-case_file = auto_mesh("cavity", (50, 50, 1))
+case_file = auto_mesh("cavity", (50, 50, 1))  # 2D case with automatic empty patches
 
 # Auto-load mesh (runs blockMesh if needed)
 mesh = read_mesh(case_file)
 
-# One-line field creation
-U = 𝐮(:U, mesh)
-p = φ(:p, mesh)
+# One-line field creation with automatic 2D/3D handling
+U = 𝐮(:U, mesh)  # Automatically sets empty BCs for 2D cases
+p = φ(:p, mesh)  # OpenFOAM-style boundary condition management
 
 # Ultra-concise boundary conditions
 set_bc!(U, :wall, (0, 0, 0))      # No-slip wall
 set_bc!(U, :inlet, (2.0, 0, 0))   # 2 m/s inlet
 set_bc!(p, :outlet, 0.0)          # Reference pressure
+# Empty patches (front/back) handled automatically!
 
 # Complete PISO solver with auto-save
 solve!(PISO(mesh), U, p, time=10.0, dt=0.001)
@@ -66,6 +67,25 @@ result = smart_solve("case.foam", TurbulentFlow, time=5.0)
 # ✓ Mesh generation (blockMesh) or loading
 # ✓ Boundary condition auto-detection
 # ✓ Complete OpenFOAM-compatible output
+```
+
+### 🌊 **2D/3D Compatibility** 
+OpenFOAM-style empty boundary conditions for seamless 2D simulation:
+
+```julia
+# 2D case: Automatically creates empty patches for front/back faces
+mesh_2d = auto_mesh("case_2d", (50, 50, 1))  # nz=1 → 2D with empty patches
+U = 𝐮(:U, mesh_2d)  # ✓ Automatically applies "empty" BCs to front/back
+
+# 3D case: Uses wall boundaries for all faces  
+mesh_3d = auto_mesh("case_3d", (50, 50, 10))  # nz>1 → 3D with wall patches
+U = 𝐮(:U, mesh_3d)  # ✓ Standard 3D boundary conditions
+
+# Empty boundary condition features:
+# ✓ Automatic detection of 2D cases (nz=1)
+# ✓ Zero gradient in normal direction for empty patches
+# ✓ Z-component constraint for 2D velocity fields
+# ✓ Complete OpenFOAM compatibility
 ```
 
 ## 🚀 Quick Start
@@ -251,6 +271,7 @@ smart_solve("case.foam", Solver, time=1.0,
 - **OpenFOAM Compatibility**: Full mesh reading and case import/export
 - **Real Solvers**: PISO, PIMPLE, SIMPLE algorithms with iterative coupling
 - **Smart Mesh Handling**: Structured/unstructured, auto-generation
+- **2D/3D Compatibility**: OpenFOAM-style empty boundary conditions
 - **Boundary Condition System**: Intelligent detection and validation
 - **Time Series Output**: OpenFOAM-compatible with ParaView support
 

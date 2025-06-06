@@ -118,4 +118,11 @@ export SetupError, SolverError, BCError, CFDError
 export TimeSeriesWriter, write_time_step!, setup_time_step_output
 export time_directory_name, initialize_case_structure, write_time_info
 
+# GPU acceleration exports
+export gpu_available, get_gpu_backend, move_to_gpu, move_to_cpu
+export gpu_calculate_laplacian!, gpu_calculate_divergence!, gpu_calculate_gradient!
+export gpu_predictor_step!, gpu_corrector_step!, gpu_solve!
+export GPUVectorField, GPUScalarField, create_gpu_fields
+export benchmark_gpu_performance
+
 end # module CFD

@@ -14,6 +14,13 @@ export ParallelFieldCommunicator, LoadBalancer, HPCPerformanceMonitor
 export ParallelMatrixAssembler, DistributedSparseMatrix
 export PETScSolver, DistributedIterativeSolver
 
+# GPU-accelerated solvers
+export gpu_available, get_gpu_backend, move_to_gpu, move_to_cpu
+export gpu_calculate_laplacian!, gpu_calculate_divergence!, gpu_calculate_gradient!
+export gpu_predictor_step!, gpu_corrector_step!, gpu_solve!
+export GPUVectorField, GPUScalarField, create_gpu_fields
+export benchmark_gpu_performance
+
 # Solver Unicode symbols for enhanced CFD notation
 export 𝒫, 𝒰, 𝒯  # Pressure, velocity, and time operators
 export ∂t, δt  # Time derivative and time step symbols
@@ -35,6 +42,10 @@ using .IncompressibleSolvers
 # Include parallel HPC solvers
 include("parallelSolvers.jl")
 using .ParallelSolvers
+
+# Include GPU-accelerated solvers
+include("gpuSolvers.jl")
+using .GPUSolvers
 
 using LinearAlgebra
 using Printf

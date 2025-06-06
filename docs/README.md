@@ -526,6 +526,15 @@ validated_solve("case.foam", YourSolver, time=10.0)
 # 5. Load results in ParaView from time directories
 ```
 
+## 📖 Advanced Guides
+
+### 2D/3D Compatibility
+See [`guides/empty_boundary_conditions.md`](guides/empty_boundary_conditions.md) for comprehensive documentation on:
+- OpenFOAM-style empty boundary conditions
+- Automatic 2D/3D case detection
+- Numerical stability for 2D simulations
+- Z-component constraints and physics handling
+
 ## 🤝 Contributing
 
 Contributions welcome! The framework architecture makes extension straightforward:

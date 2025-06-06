@@ -126,7 +126,7 @@ using StaticArrays
     @testset "File I/O Helpers" begin
         # Test that functions exist and have correct signatures
         @test hasmethod(read_mesh, (MeshReader, String))
-        @test hasmethod(write_solution, (VTKWriter, AbstractMesh, Dict, Int, Float64))
+        @test hasmethod(write_solution, (VTKWriter, AbstractMesh, Dict{Symbol,<:Field}, Int, Float64))
         @test hasmethod(decompose_mesh, (AbstractMesh, DomainDecomposition))
     end
     

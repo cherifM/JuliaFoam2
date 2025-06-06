@@ -1,9 +1,17 @@
-# Smart Error Handling & Validation System
-# Provides helpful error messages and automatic validation
+"""
+    SmartValidation.jl
+
+Smart error recovery, checkpointing, and validation framework for CFD.jl
+Combines intelligent error handling with resilient solving and comprehensive validation.
+"""
 
 module SmartValidation
 
 using ..CFDCore
+using Dates
+using LinearAlgebra
+using Printf
+using Serialization
 
 # Define types first
 struct FieldInfo
@@ -378,7 +386,364 @@ function validate_physical_bounds(field::Symbol, value)
     end
 end
 
+# ==================== Smart Error Recovery ====================
+
+struct CheckpointData{T}
+    iteration::Int
+    time::Float64
+    fields::Dict{String, Any}
+    solver_state::Dict{String, Any}
+    residuals::Vector{Float64}
+    cfl::Float64
+    timestamp::DateTime
+end
+
+mutable struct ResilientSolver{T}
+    base_solver::Any
+    checkpoint_frequency::Int
+    max_retries::Int
+    cfl_reduction_factor::Float64
+    divergence_threshold::Float64
+    adaptive_cfl::Bool
+    target_cfl::Float64
+    
+    # State tracking
+    current_iteration::Int
+    current_time::Float64
+    current_cfl::Float64
+    residual_history::Vector{Vector{Float64}}
+    checkpoint_history::Vector{CheckpointData{T}}
+    retry_count::Int
+    
+    # Paths
+    checkpoint_dir::String
+    log_file::String
+end
+
+function ResilientSolver(base_solver; 
+                        checkpoint_frequency::Int = 100,
+                        max_retries::Int = 3,
+                        cfl_reduction_factor::Float64 = 0.5,
+                        divergence_threshold::Float64 = 1e6,
+                        adaptive_cfl::Bool = true,
+                        target_cfl::Float64 = 0.8,
+                        checkpoint_dir::String = "checkpoints")
+    
+    mkpath(checkpoint_dir)
+    log_file = joinpath(checkpoint_dir, "resilient_solve.log")
+    
+    return ResilientSolver{Float64}(
+        base_solver, checkpoint_frequency, max_retries, cfl_reduction_factor,
+        divergence_threshold, adaptive_cfl, target_cfl,
+        0, 0.0, target_cfl, Vector{Vector{Float64}}(), CheckpointData{Float64}[],
+        0, checkpoint_dir, log_file
+    )
+end
+
+function checkpoint_solver!(solver::ResilientSolver, fields::Dict, solver_state::Dict, residuals::Vector{Float64})
+    checkpoint = CheckpointData{Float64}(
+        solver.current_iteration,
+        solver.current_time,
+        deepcopy(fields),
+        deepcopy(solver_state),
+        copy(residuals),
+        solver.current_cfl,
+        now()
+    )
+    
+    push!(solver.checkpoint_history, checkpoint)
+    
+    # Save to disk
+    checkpoint_file = joinpath(solver.checkpoint_dir, "checkpoint_$(solver.current_iteration).jls")
+    serialize(checkpoint_file, checkpoint)
+    
+    # Log checkpoint
+    open(solver.log_file, "a") do io
+        println(io, "$(now()): Checkpoint saved at iteration $(solver.current_iteration), CFL=$(solver.current_cfl)")
+    end
+    
+    # Keep only last 5 checkpoints
+    if length(solver.checkpoint_history) > 5
+        old_checkpoint = popfirst!(solver.checkpoint_history)
+        old_file = joinpath(solver.checkpoint_dir, "checkpoint_$(old_checkpoint.iteration).jls")
+        isfile(old_file) && rm(old_file)
+    end
+end
+
+function restore_checkpoint!(solver::ResilientSolver)
+    if isempty(solver.checkpoint_history)
+        @warn "No checkpoints available for restoration"
+        return nothing
+    end
+    
+    checkpoint = solver.checkpoint_history[end]
+    
+    # Restore state
+    solver.current_iteration = checkpoint.iteration
+    solver.current_time = checkpoint.time
+    solver.current_cfl = checkpoint.cfl * solver.cfl_reduction_factor  # Reduce CFL on restore
+    
+    open(solver.log_file, "a") do io
+        println(io, "$(now()): Restored checkpoint from iteration $(checkpoint.iteration), reduced CFL to $(solver.current_cfl)")
+    end
+    
+    return checkpoint.fields, checkpoint.solver_state
+end
+
+function detect_divergence(residuals::Vector{Float64}, threshold::Float64 = 1e6)::Bool
+    return any(r -> isnan(r) || isinf(r) || abs(r) > threshold, residuals)
+end
+
+function CFL_adaptive!(solver::ResilientSolver, residuals::Vector{Float64})
+    if !solver.adaptive_cfl
+        return
+    end
+    
+    push!(solver.residual_history, copy(residuals))
+    
+    # Keep last 10 iterations for analysis
+    if length(solver.residual_history) > 10
+        popfirst!(solver.residual_history)
+    end
+    
+    if length(solver.residual_history) >= 3
+        # Check convergence trend
+        recent_max = maximum(residuals)
+        prev_max = maximum(solver.residual_history[end-1])
+        
+        if recent_max < prev_max * 0.8  # Good convergence
+            solver.current_cfl = min(solver.target_cfl, solver.current_cfl * 1.05)
+        elseif recent_max > prev_max * 1.5  # Poor convergence
+            solver.current_cfl *= 0.9
+        end
+        
+        solver.current_cfl = max(0.01, solver.current_cfl)  # Minimum CFL
+    end
+end
+
+# ==================== Validation Suite ====================
+
+struct ValidationTest
+    name::String
+    test_function::Function
+    tolerance::Float64
+    reference_value::Union{Float64, Nothing}
+    description::String
+end
+
+struct ValidationSuite
+    tests::Vector{ValidationTest}
+    results::Dict{String, Any}
+    mesh_independence::Bool
+    convergence_study::Bool
+    benchmark_cases::Vector{String}
+end
+
+function ValidationSuite(; mesh_independence::Bool = true, 
+                          convergence_study::Bool = true,
+                          benchmark_cases::Vector{String} = String[])
+    return ValidationSuite(ValidationTest[], Dict{String, Any}(), 
+                          mesh_independence, convergence_study, benchmark_cases)
+end
+
+function add_test!(suite::ValidationSuite, name::String, test_func::Function; 
+                   tolerance::Float64 = 1e-6, reference::Union{Float64, Nothing} = nothing,
+                   description::String = "")
+    push!(suite.tests, ValidationTest(name, test_func, tolerance, reference, description))
+end
+
+function mesh_independence_study(solver_func::Function, mesh_sizes::Vector{Int}; 
+                                variable::String = "pressure", location = :center)
+    results = Dict{Int, Float64}()
+    
+    println("🔍 Running mesh independence study...")
+    
+    for (i, size) in enumerate(mesh_sizes)
+        @printf "  Mesh %d/%d: %dx%dx%d cells\n" i length(mesh_sizes) size size size
+        
+        try
+            mesh = auto_mesh("mesh_study_$size", (size, size, size))
+            result = solver_func(mesh)
+            
+            # Extract monitoring value (simplified)
+            if haskey(result, variable)
+                results[size] = norm(result[variable].data)
+            else
+                @warn "Variable $variable not found in results"
+                results[size] = NaN
+            end
+        catch e
+            @warn "Failed for mesh size $size: $e"
+            results[size] = NaN
+        end
+    end
+    
+    # Analyze convergence
+    sizes = sort(collect(keys(results)))
+    values = [results[s] for s in sizes]
+    
+    # Calculate grid convergence index (GCI)
+    if length(values) >= 3
+        h = 1.0 ./ sizes  # Grid spacing
+        gci = calculate_gci(h, values)
+        println("  Grid Convergence Index: $(round(gci, digits=4))")
+    end
+    
+    return results
+end
+
+function calculate_gci(h::Vector{Float64}, phi::Vector{Float64})
+    # Simplified GCI calculation
+    if length(h) < 3
+        return NaN
+    end
+    
+    # Use last three points
+    r21 = h[end-1] / h[end]
+    r32 = h[end-2] / h[end-1]
+    
+    phi1, phi2, phi3 = phi[end], phi[end-1], phi[end-2]
+    
+    # Apparent order of accuracy
+    p = log((phi3 - phi2) / (phi2 - phi1)) / log(r32 / r21)
+    
+    # Safety factor
+    Fs = 1.25
+    
+    # GCI
+    gci = Fs * abs((phi2 - phi1) / phi1) / (r21^p - 1)
+    
+    return gci
+end
+
+function run_validation(suite::ValidationSuite)
+    println("🧪 Running validation suite...")
+    suite.results["timestamp"] = now()
+    suite.results["tests"] = Dict{String, Any}()
+    
+    passed = 0
+    total = length(suite.tests)
+    
+    for test in suite.tests
+        print("  Testing $(test.name)... ")
+        
+        try
+            result = test.test_function()
+            
+            if test.reference_value !== nothing
+                error_val = abs(result - test.reference_value) / abs(test.reference_value)
+                success = error_val < test.tolerance
+                
+                suite.results["tests"][test.name] = Dict(
+                    "result" => result,
+                    "reference" => test.reference_value,
+                    "error" => error_val,
+                    "tolerance" => test.tolerance,
+                    "passed" => success,
+                    "description" => test.description
+                )
+                
+                if success
+                    println("✅ PASSED (error: $(round(error_val*100, digits=3))%)")
+                    passed += 1
+                else
+                    println("❌ FAILED (error: $(round(error_val*100, digits=3))%)")
+                end
+            else
+                println("✅ COMPLETED (result: $result)")
+                suite.results["tests"][test.name] = Dict(
+                    "result" => result,
+                    "passed" => true,
+                    "description" => test.description
+                )
+                passed += 1
+            end
+            
+        catch e
+            println("💥 ERROR: $e")
+            suite.results["tests"][test.name] = Dict(
+                "error" => string(e),
+                "passed" => false,
+                "description" => test.description
+            )
+        end
+    end
+    
+    suite.results["summary"] = Dict(
+        "passed" => passed,
+        "total" => total,
+        "success_rate" => passed / total * 100
+    )
+    
+    println("\n📊 Validation Summary: $passed/$total tests passed ($(round(passed/total*100, digits=1))%)")
+    
+    return suite.results
+end
+
+# ==================== Macro Interface ====================
+
+macro resilient_solve(expr)
+    quote
+        # Parse solver configuration
+        solver_config = $(esc(expr))
+        
+        # Create resilient wrapper
+        resilient_solver = ResilientSolver(solver_config.base_solver;
+            checkpoint_frequency = get(solver_config, :checkpoint_frequency, 100),
+            max_retries = get(solver_config, :max_retries, 3),
+            adaptive_cfl = get(solver_config, :adaptive_cfl, true)
+        )
+        
+        resilient_solver
+    end
+end
+
+macro validate(expr)
+    quote
+        # Parse validation configuration  
+        validation_config = $(esc(expr))
+        
+        # Create validation suite
+        suite = ValidationSuite(
+            mesh_independence = get(validation_config, :mesh_independence, true),
+            convergence_study = get(validation_config, :convergence_study, true)
+        )
+        
+        suite
+    end
+end
+
+# Missing type definitions for compatibility
+struct SimpleMesh
+    mesh_dir::String
+    ncells::Int
+    nfaces::Int
+    patches::Vector{String}
+    bounds::Tuple
+    
+    function SimpleMesh(case_path::String; ncells::Int, bounds::Tuple)
+        patches = ["inlet", "outlet", "wall", "front", "back"]
+        new(case_path, ncells, ncells*6, patches, bounds)
+    end
+end
+
+# Mock solver registries for compatibility
+const SOLVER_REGISTRY = Dict{Symbol, Any}()
+
+# Helper function to integrate with existing solvers
+function auto_mesh(case_name::String, dims::Tuple{Int,Int,Int})
+    # Simple mesh generation for validation
+    case_path = "validation_cases/$case_name"
+    mkpath(case_path)
+    
+    nx, ny, nz = dims
+    return SimpleMesh(case_path, ncells=nx*ny*nz, bounds=((0,1), (0,1), (0,1)))
+end
+
 export validated_solve, register_field!, register_bc!, apply_default_bcs!
 export validate_physical_bounds, SetupError, SolverError, BCError, CFDError
+export ResilientSolver, ValidationSuite, @resilient_solve, @validate
+export checkpoint_solver!, restore_checkpoint!, run_validation, mesh_independence_study
+export CFL_adaptive!, detect_divergence, add_test!
 
 end # module SmartValidation

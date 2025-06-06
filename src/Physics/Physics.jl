@@ -268,7 +268,7 @@ function buoyancy_source(thermal::ThermalModel, T::ScalarField, g::SVector{3,Flo
         buoyancy_data[i] = -thermal.β * dT * g
     end
     
-    return VectorField{Float64,3,typeof(T.mesh)}(:buoyancy, T.mesh, buoyancy_data, Dict{String, AbstractBoundaryCondition}())
+    return VectorField(:buoyancy, T.mesh, buoyancy_data, Dict{String, AbstractBoundaryCondition}())
 end
 
 # Turbulent thermal diffusivity

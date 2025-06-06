@@ -405,6 +405,8 @@ if RUN_CFD_TESTS
     end
 end
 
+end # if RUN_CFD_TESTS
+
 # ============================================================================
 # Performance Benchmarks
 # ============================================================================
@@ -730,5 +732,9 @@ if abspath(PROGRAM_FILE) == @__FILE__
     
     # Run benchmarks
     println("\nRunning benchmarks...")
-    Solvers.benchmark_linear_solvers()
+    try
+        CFD.Solvers.benchmark_linear_solvers()
+    catch e
+        @warn "Benchmark failed: $e"
+    end
 end

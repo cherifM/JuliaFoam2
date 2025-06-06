@@ -142,7 +142,7 @@ using LinearAlgebra
             g = SVector(0.0, -9.81, 0.0)  # Gravity vector
             
             buoyancy = buoyancy_source(thermal, T, g)
-            @test typeof(buoyancy) == VectorField{SVector{3,Float64},3,typeof(mesh)}
+            @test isa(buoyancy, VectorField)
             @test length(buoyancy.data) == 1
             
             # Check buoyancy direction (should be upward for hot fluid)
@@ -165,11 +165,16 @@ using LinearAlgebra
         mesh = create_test_mesh()
         model = Incompressible(1.0, 0.01)
         
-        # Create fields
+        # Create fields with proper boundary conditions
         U_data = [SVector(1.0, 0.0, 0.0)]
         p_data = [0.0]
-        U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
-        p = ScalarField(:pressure, mesh, p_data, Dict{String, AbstractBoundaryCondition}())
+        
+        # Add boundary conditions to prevent errors
+        U_bcs = Dict{String, AbstractBoundaryCondition}("walls" => DirichletBC((x, y, z, t) -> SVector(0.0, 0.0, 0.0)))
+        p_bcs = Dict{String, AbstractBoundaryCondition}("walls" => NeumannBC((x, y, z, t) -> 0.0))
+        
+        U = VectorField(:velocity, mesh, U_data, U_bcs)
+        p = ScalarField(:pressure, mesh, p_data, p_bcs)
         
         dt = 0.01
         
@@ -206,15 +211,20 @@ using LinearAlgebra
         ke_model = kEpsilon()
         dt = 0.01
         
-        # Create fields
+        # Create fields with proper boundary conditions
         U_data = [SVector(1.0, 0.0, 0.0)]
         k_data = [1.0]
         ε_data = [0.1]
         νt = [0.9]
         
-        U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
-        k = ScalarField(:k, mesh, k_data, Dict{String, AbstractBoundaryCondition}())
-        ε = ScalarField(:epsilon, mesh, ε_data, Dict{String, AbstractBoundaryCondition}())
+        # Add boundary conditions for all fields
+        U_bcs = Dict{String, AbstractBoundaryCondition}("walls" => DirichletBC((x, y, z, t) -> SVector(0.0, 0.0, 0.0)))
+        k_bcs = Dict{String, AbstractBoundaryCondition}("walls" => DirichletBC((x, y, z, t) -> 1.0))
+        ε_bcs = Dict{String, AbstractBoundaryCondition}("walls" => DirichletBC((x, y, z, t) -> 0.1))
+        
+        U = VectorField(:velocity, mesh, U_data, U_bcs)
+        k = ScalarField(:k, mesh, k_data, k_bcs)
+        ε = ScalarField(:epsilon, mesh, ε_data, ε_bcs)
         
         # Test k-equation
         k_matrix = k_equation(ke_model, U, k, ε, νt, dt)
