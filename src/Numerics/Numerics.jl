@@ -5,7 +5,7 @@ export AbstractScheme, AbstractGradientScheme, AbstractDivergenceScheme
 export AbstractInterpolationScheme, AbstractLaplacianScheme, AbstractConvectionScheme
 export GaussGradient, LeastSquaresGradient, GreenGaussGradient, GaussDivergence
 export LinearInterpolation, UpwindInterpolation, CentralDifferencing
-export DefaultFvcLaplacian, StandardConvectionScheme
+export DefaultFvcLaplacian, GaussLaplacian, StandardConvectionScheme
 export fvc, fvm
 
 using ..CFDCore # To access CFD.CFDCore types like Field, ScalarField, AbstractMesh etc.
@@ -34,6 +34,7 @@ struct CentralDifferencing <: AbstractInterpolationScheme end
 
 # Laplacian schemes (add concrete types as needed)
 struct DefaultFvcLaplacian <: AbstractLaplacianScheme end # Placeholder for fvc.laplacian
+struct GaussLaplacian <: AbstractLaplacianScheme end
 
 # Convection schemes
 struct StandardConvectionScheme{I<:AbstractInterpolationScheme} <: AbstractConvectionScheme

@@ -29,11 +29,11 @@ function grad(field::ScalarField{TF_base, NF_idx, M_type}, scheme::AbstractGradi
             phi_at_face = phi_f_values[f_idx]
             S_f_vec = face.normal * face.area
             
-            owner_idx = face.owner + 1  # Convert to 1-based indexing
+            owner_idx = face.owner  # Already 1-based indexing
             grad_data[owner_idx] = grad_data[owner_idx] + phi_at_face * S_f_vec
             
             if !face.boundary && face.neighbor >= 0
-                neighbor_idx = face.neighbor + 1  # Convert to 1-based indexing
+                neighbor_idx = face.neighbor  # Already 1-based indexing
                 grad_data[neighbor_idx] = grad_data[neighbor_idx] - phi_at_face * S_f_vec
             end
         end
@@ -60,10 +60,10 @@ function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, sch
     divergence_data = zeros(TF, n_cells)
 
     for face in mesh.faces
-        owner_idx = face.owner + 1  # Convert to 1-based indexing
+        owner_idx = face.owner  # Already 1-based indexing
         
         U_f = if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor + 1
+            neighbor_idx = face.neighbor
             0.5 * (field.data[owner_idx] + field.data[neighbor_idx])
         else 
             field.data[owner_idx]
@@ -72,7 +72,7 @@ function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, sch
         flux = dot(U_f, face.normal) * face.area
         divergence_data[owner_idx] += flux
         if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor + 1
+            neighbor_idx = face.neighbor
             divergence_data[neighbor_idx] -= flux
         end
     end
@@ -92,10 +92,10 @@ function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, sch
     divergence_data = zeros(TF, n_cells)
 
     for face in mesh.faces
-        owner_idx = face.owner + 1  # Convert to 1-based indexing
+        owner_idx = face.owner  # Already 1-based indexing
         
         U_f = if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor + 1
+            neighbor_idx = face.neighbor
             0.5 * (field.data[owner_idx] + field.data[neighbor_idx])
         else 
             field.data[owner_idx]
@@ -104,7 +104,7 @@ function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, sch
         flux = dot(U_f, face.normal) * face.area
         divergence_data[owner_idx] += flux
         if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor + 1
+            neighbor_idx = face.neighbor
             divergence_data[neighbor_idx] -= flux
         end
     end
@@ -176,7 +176,7 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
                 error("Unsupported boundary condition type: $(typeof(bc)) for patch $(bc_patch_name)")
             end
         else 
-            neighbor_cell_idx = face.neighbor + 1  # Convert to 1-based indexing
+            neighbor_cell_idx = face.neighbor  # Already 1-based indexing
             dist_centers = norm(mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center)
             dist_centers = max(dist_centers, 1e-9)
             
@@ -239,7 +239,7 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
 
     for f_idx in 1:num_faces
         face = mesh.faces[f_idx]
-        owner_idx = face.owner + 1  # Convert to 1-based indexing
+        owner_idx = face.owner  # Already 1-based indexing
         owner_val = field.data[owner_idx]
 
         if face.boundary
@@ -291,7 +291,7 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
                 @warn "Unsupported interpolation scheme $(typeof(scheme)) for boundary face $(face.id). Using owner cell value."
             end
         else 
-            neighbor_idx = face.neighbor + 1  # Convert to 1-based indexing
+            neighbor_idx = face.neighbor  # Already 1-based indexing
             neighbor_val = field.data[neighbor_idx]
             if scheme isa LinearInterpolation || scheme isa CentralDifferencing
                 face_values[f_idx] = 0.5 * (owner_val + neighbor_val)
@@ -306,6 +306,12 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
     return face_values
 end
 
+# Overloaded function that takes a field directly (for test compatibility)
+function div_face_flux(surface_field::ScalarField{TF, NF, M}) where {TF, NF, M<:AbstractMesh}
+    scheme = GaussDivergence()
+    return div_face_flux(surface_field.data, surface_field.mesh, scheme, surface_field.name, surface_field.boundary_conditions)
+end
+
 function div_face_flux(face_flux_data::Vector{TF}, mesh::M, scheme::AbstractDivergenceScheme, base_field_name::Symbol, original_bcs::Dict{String, AbstractBoundaryCondition}) where {TF <: Number, M <: AbstractMesh}
     num_cells = length(mesh.cells)
     div_data = zeros(TF, num_cells)
@@ -317,9 +323,9 @@ function div_face_flux(face_flux_data::Vector{TF}, mesh::M, scheme::AbstractDive
     for f_idx in 1:length(mesh.faces)
         face = mesh.faces[f_idx]
         flux_val = face_flux_data[f_idx]
-        div_data[face.owner + 1] += flux_val  # Convert to 1-based indexing
+        div_data[face.owner] += flux_val  # Already 1-based indexing
         if !face.boundary
-            div_data[face.neighbor + 1] -= flux_val  # Convert to 1-based indexing
+            div_data[face.neighbor] -= flux_val  # Already 1-based indexing
         end
     end
 
