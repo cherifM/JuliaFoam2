@@ -3,6 +3,7 @@ module Utilities
 
 export MeshReader, VTKWriter # ParallelIO was exported but not defined in plane.md
 export read_mesh, write_solution # write_field was exported but not defined
+export @timed_section
 export decompose_mesh, DomainDecomposition # reconstruct_field was exported but not defined
 export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
 export read_openfoam_mesh, read_openfoam_points, read_openfoam_faces, read_openfoam_owner

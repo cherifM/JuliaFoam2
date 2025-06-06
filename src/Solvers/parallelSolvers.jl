@@ -931,29 +931,7 @@ end
 # Load Balancer
 # ============================================================================
 
-"""
-    LoadBalancer
-
-Dynamic load balancing for adaptive mesh refinement and varying computational loads.
-"""
-mutable struct LoadBalancer
-    mesh::DistributedMesh{Float64, 3}
-    rebalance_threshold::Float64
-    rebalance_frequency::Int
-    last_rebalance_step::Int
-    
-    # Load metrics
-    local_work_estimate::Float64
-    global_work_distribution::Vector{Float64}
-    
-    function LoadBalancer(mesh::DistributedMesh{Float64, 3}; 
-                         rebalance_threshold::Float64=0.1,
-                         rebalance_frequency::Int=100)
-        nprocs = MPI.Comm_size(mesh.comm)
-        new(mesh, rebalance_threshold, rebalance_frequency, 0,
-            0.0, zeros(nprocs))
-    end
-end
+# LoadBalancer functions (duplicate definition removed)
 
 function should_rebalance(balancer::LoadBalancer, monitor::HPCPerformanceMonitor)
     return monitor.load_imbalance > balancer.rebalance_threshold

@@ -4,11 +4,51 @@ Validation Runner for CFD.jl
 This script runs the different validation phases for the CFD.jl framework.
 """
 
+using CFD
+using CFD.CFDCore
+using CFD.Numerics
+using CFD.Physics
+using CFD.Utilities
+using StaticArrays
+using LinearAlgebra
+
 include("phase2_operators.jl")
 include("phase3_laplacian.jl")
 include("phase4_time_dependent.jl")
 include("phase5_convection_diffusion.jl")
 include("phase6_navier_stokes.jl")
+
+# Phase 1: Basic Mesh and Field Operations
+function test_mesh_construction()
+    try
+        # Test basic mesh creation
+        mesh = create_unit_cube_mesh(5, 5, 5)
+        println("✓ Unit cube mesh created successfully")
+        return Dict("status" => "PASS", "details" => "Basic mesh construction working")
+    catch e
+        println("✗ Mesh construction failed: $e")
+        return Dict("status" => "FAIL", "details" => string(e))
+    end
+end
+
+function test_field_operations()
+    try
+        # Test basic field operations
+        mesh = create_unit_cube_mesh(3, 3, 3)
+        data = ones(Float64, length(mesh.cells))
+        field = ScalarField(:test, mesh, data, Dict{String, AbstractBoundaryCondition}())
+        println("✓ Field operations working")
+        return Dict("status" => "PASS", "details" => "Basic field operations working")
+    catch e
+        println("✗ Field operations failed: $e")
+        return Dict("status" => "FAIL", "details" => string(e))
+    end
+end
+
+# Helper function missing in validation
+function create_scalar_field(name::Symbol, mesh, data, bcs=Dict{String, AbstractBoundaryCondition}())
+    return ScalarField(name, mesh, data, bcs)
+end
 
 """
 Run validation tests by phase number
@@ -93,7 +133,7 @@ function run_all_phases()
         
         for (test_group, test_results) in phase_results
             group_tests = length(test_results)
-            group_passed = count(values(test_results))
+            group_passed = count(x -> x == "PASS", values(test_results))
             
             phase_tests += group_tests
             phase_passed += group_passed

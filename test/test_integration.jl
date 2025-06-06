@@ -25,17 +25,17 @@ using LinearAlgebra
             
             faces = [
                 # Bottom boundary
-                Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
-                Face{Float64,3}(2, [2, 3], SVector(1.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 2, 0, true),
+                Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, -1, true),
+                Face{Float64,3}(2, [2, 3], SVector(1.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 2, -1, true),
                 # Internal face
                 Face{Float64,3}(3, [2, 5], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 2, false),
                 # Top boundary
-                Face{Float64,3}(4, [4, 5], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
-                Face{Float64,3}(5, [5, 6], SVector(1.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 2, 0, true),
+                Face{Float64,3}(4, [4, 5], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, -1, true),
+                Face{Float64,3}(5, [5, 6], SVector(1.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 2, -1, true),
                 # Left inlet
-                Face{Float64,3}(6, [1, 4], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true),
+                Face{Float64,3}(6, [1, 4], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, -1, true),
                 # Right outlet
-                Face{Float64,3}(7, [3, 6], SVector(2.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 2, 0, true)
+                Face{Float64,3}(7, [3, 6], SVector(2.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 2, -1, true)
             ]
             
             cells = [
@@ -78,6 +78,7 @@ using LinearAlgebra
         
         U_bcs = Dict{String, AbstractBoundaryCondition}(
             "inlet" => inlet_bc,
+            "outlet" => NeumannBC((x, y, z, t) -> SVector(0.0, 0.0, 0.0)),
             "walls" => wall_bc
         )
         
@@ -88,11 +89,13 @@ using LinearAlgebra
         
         k_bcs = Dict{String, AbstractBoundaryCondition}(
             "inlet" => DirichletBC((x, y, z, t) -> 0.15),
+            "outlet" => NeumannBC((x, y, z, t) -> 0.0),
             "walls" => DirichletBC((x, y, z, t) -> 1e-12)
         )
         
         ε_bcs = Dict{String, AbstractBoundaryCondition}(
             "inlet" => DirichletBC((x, y, z, t) -> 0.02),
+            "outlet" => NeumannBC((x, y, z, t) -> 0.0),
             "walls" => DirichletBC((x, y, z, t) -> 1e-12)
         )
         
@@ -122,8 +125,8 @@ using LinearAlgebra
         @test size(ε_matrix.A) == (num_cells, num_cells)
         
         # Test that matrices are well-conditioned
-        @test cond(k_matrix.A) < 1e12  # Not too ill-conditioned
-        @test cond(ε_matrix.A) < 1e12
+        @test cond(Array(k_matrix.A)) < 1e12  # Not too ill-conditioned
+        @test cond(Array(ε_matrix.A)) < 1e12
         
         println("RANS workflow test completed successfully")
     end
@@ -132,7 +135,7 @@ using LinearAlgebra
         # Simple heat transfer test case
         mesh = let
             nodes = [Node{Float64,3}(1, SVector(0.0, 0.0, 0.0), false)]
-            faces = [Face{Float64,3}(1, [1], SVector(0.0, 0.0, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true)]
+            faces = [Face{Float64,3}(1, [1], SVector(0.0, 0.0, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, -1, true)]
             cells = [Cell{Float64,3}(1, [1], [1], SVector(0.0, 0.0, 0.0), 1.0)]
             boundaries = Dict{String, Vector{Int}}("wall" => [1])
             
@@ -150,7 +153,8 @@ using LinearAlgebra
         U_data = [SVector(1.0, 0.0, 0.0)]
         α_data = [2.2e-5]  # Thermal diffusivity of air
         
-        T = ScalarField(:temperature, mesh, T_data, Dict{String, AbstractBoundaryCondition}())
+        T_bcs = Dict{String, AbstractBoundaryCondition}("wall" => DirichletBC((x, y, z, t) -> 350.0))
+        T = ScalarField(:temperature, mesh, T_data, T_bcs)
         U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
         α = ScalarField(:alpha, mesh, α_data, Dict{String, AbstractBoundaryCondition}())
         
@@ -218,10 +222,10 @@ using LinearAlgebra
             ]
             
             faces = [
-                Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, 0, true),
-                Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, 0, true),
-                Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, 0, true),
-                Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, 0, true)
+                Face{Float64,3}(1, [1, 2], SVector(0.5, 0.0, 0.0), 1.0, SVector(0.0, -1.0, 0.0), 1, -1, true),
+                Face{Float64,3}(2, [2, 3], SVector(1.0, 0.5, 0.0), 1.0, SVector(1.0, 0.0, 0.0), 1, -1, true),
+                Face{Float64,3}(3, [3, 4], SVector(0.5, 1.0, 0.0), 1.0, SVector(0.0, 1.0, 0.0), 1, -1, true),
+                Face{Float64,3}(4, [4, 1], SVector(0.0, 0.5, 0.0), 1.0, SVector(-1.0, 0.0, 0.0), 1, -1, true)
             ]
             
             cells = [Cell{Float64,3}(1, [1, 2, 3, 4], [1, 2, 3, 4], SVector(0.5, 0.5, 0.0), 1.0)]
@@ -238,7 +242,8 @@ using LinearAlgebra
         T_data = [300.0]
         U_data = [SVector(1.0, 1.0, 0.0)]
         
-        T = ScalarField(:temperature, mesh, T_data, Dict{String, AbstractBoundaryCondition}())
+        T_bcs = Dict{String, AbstractBoundaryCondition}("walls" => DirichletBC((x, y, z, t) -> 300.0))
+        T = ScalarField(:temperature, mesh, T_data, T_bcs)
         U = VectorField(:velocity, mesh, U_data, Dict{String, AbstractBoundaryCondition}())
         
         # Test field extraction

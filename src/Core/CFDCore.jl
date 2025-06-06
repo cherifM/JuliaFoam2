@@ -166,7 +166,7 @@ Boundary conditions are transformed: DirichletBCs on the VectorField become Diri
 on the ScalarField by extracting the corresponding component of the vector value.
 NeumannBCs are assumed to have a scalar gradient applicable to the component.
 """
-function extract_scalar_component(vf::VectorField{SVector{N, TF}, N, M}, component_idx::Int; component_name_suffix::String="") where {N, TF, M<:AbstractMesh}
+function extract_scalar_component(vf::VectorField{TF, N, M}, component_idx::Int; component_name_suffix::String="") where {N, TF, M<:AbstractMesh}
     if !(1 <= component_idx <= N)
         error("Invalid component_idx $component_idx for VectorField with $N components.")
     end
@@ -196,7 +196,7 @@ function extract_scalar_component(vf::VectorField{SVector{N, TF}, N, M}, compone
         end
     end
 
-    return Field{TF,N,M}(new_name, mesh, scalar_data, scalar_bcs, vf.old === nothing ? nothing : getindex.(vf.old, component_idx), vf.old_old === nothing ? nothing : getindex.(vf.old_old, component_idx))
+    return ScalarField{TF,N,M}(new_name, mesh, scalar_data, scalar_bcs, vf.old === nothing ? nothing : getindex.(vf.old, component_idx), vf.old_old === nothing ? nothing : getindex.(vf.old_old, component_idx))
 end
 
 # Boundary condition types

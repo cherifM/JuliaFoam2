@@ -268,7 +268,7 @@ function buoyancy_source(thermal::ThermalModel, T::ScalarField, g::SVector{3,Flo
         buoyancy_data[i] = -thermal.β * dT * g
     end
     
-    return VectorField(:buoyancy, T.mesh, buoyancy_data, Dict{String, AbstractBoundaryCondition}())
+    return VectorField{Float64,3,typeof(T.mesh)}(:buoyancy, T.mesh, buoyancy_data, Dict{String, AbstractBoundaryCondition}())
 end
 
 # Turbulent thermal diffusivity
@@ -306,10 +306,23 @@ function momentum_equation(model::Incompressible, U::VectorField, p::ScalarField
     for comp in 1:3
         # Extract component field
         U_comp_data = [U.data[i][comp] for i in 1:num_cells]
-        U_comp = ScalarField(Symbol("U", comp), mesh, U_comp_data, U.boundary_conditions)
+        
+        # Create scalar boundary conditions for this component
+        U_comp_bcs = Dict{String, AbstractBoundaryCondition}()
+        for (patch_name, bc) in U.boundary_conditions
+            if bc isa DirichletBC
+                # Extract component from vector BC
+                U_comp_bcs[patch_name] = DirichletBC((x, y, z, t) -> bc.value(x, y, z, t)[comp])
+            elseif bc isa NeumannBC
+                # Extract component from vector BC gradient
+                U_comp_bcs[patch_name] = NeumannBC((x, y, z, t) -> bc.gradient(x, y, z, t)[comp])
+            end
+        end
+        
+        U_comp = ScalarField(Symbol("U", comp), mesh, U_comp_data, U_comp_bcs)
         
         # Time derivative term
-        U_old_comp = ScalarField(Symbol("U", comp, "_old"), mesh, U_comp_data, U.boundary_conditions)
+        U_old_comp = ScalarField(Symbol("U", comp, "_old"), mesh, U_comp_data, U_comp_bcs)
         ddt_term = Numerics.fvm.ddt(U_comp, U_old_comp, Δt)
         
         # Convection term: ∇·(UU_comp)

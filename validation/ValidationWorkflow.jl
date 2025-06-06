@@ -51,7 +51,7 @@ end
 
 function create_vector_field(name::Symbol, mesh, data::Vector{SVector{3,Float64}})
     bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
-    return vectorField{SVector{3,Float64}, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+    return vectorField{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
 end
 
 # Helper to create density field using Unicode notation
