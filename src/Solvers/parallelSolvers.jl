@@ -7,12 +7,48 @@ export MetisPartitioner, ParMetisPartitioner, DistributedMesh
 export ParallelFieldCommunicator, LoadBalancer, HPCPerformanceMonitor
 export ParallelMatrixAssembler, DistributedSparseMatrix
 
-using MPI
-using Metis
 using SparseArrays
 using LinearAlgebra
 using Printf
 using StaticArrays
+
+# Optional dependencies for parallel processing
+const HAS_MPI = try
+    using MPI
+    true
+catch
+    @warn "MPI not available in ParallelSolvers, parallel execution disabled"
+    false
+end
+
+const HAS_METIS = try
+    using Metis
+    true
+catch
+    @warn "Metis not available in ParallelSolvers, using simple partitioning"
+    false
+end
+
+# Define dummy MPI types when MPI is not available
+if !HAS_MPI
+    struct DummyComm end
+    struct DummyRequest end
+    
+    # Create dummy MPI namespace
+    const MPI = (
+        Comm = DummyComm,
+        Request = DummyRequest,
+        COMM_WORLD = DummyComm(),
+        SUM = 1,
+        Comm_rank = (::DummyComm) -> 0,
+        Comm_size = (::DummyComm) -> 1,
+        Irecv! = (buffer, rank, tag, comm) -> DummyRequest(),
+        Isend = (buffer, rank, tag, comm) -> DummyRequest(),
+        Waitall! = (reqs) -> nothing,
+        Allreduce = (val, op, comm) -> val,
+        Allgather = (val, comm) -> [val]
+    )
+end
 
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition

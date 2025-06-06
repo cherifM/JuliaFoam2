@@ -39,8 +39,23 @@ using .ParallelSolvers
 using LinearAlgebra
 using Printf
 using SparseArrays
-using MPI
-using CUDA
+
+# Optional dependencies
+const HAS_MPI_SOLVERS = try
+    using MPI
+    true
+catch
+    @warn "MPI not available in Solvers module, parallel features disabled"
+    false
+end
+
+const HAS_CUDA_SOLVERS = try
+    using CUDA
+    true
+catch
+    @warn "CUDA not available in Solvers module, GPU features disabled"
+    false
+end
 
 # Re-export linear solver types
 export solve!, SolverResult, auto_select_solver

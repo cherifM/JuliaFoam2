@@ -24,8 +24,21 @@ export dimKinematicViscosity, dimDynamicViscosity, dimEnergy, dimTemperature, di
 using LinearAlgebra
 using SparseArrays
 using StaticArrays
-using MPI
-using CUDA
+
+# Optional dependencies - make them conditional
+const HAS_MPI = try
+    using MPI
+    true
+catch
+    false
+end
+
+const HAS_CUDA = try
+    using CUDA
+    true
+catch
+    false
+end
 
 # ============================================================================
 # Dimensional Analysis System
@@ -238,8 +251,13 @@ end
 # GPU-aware field allocation
 function allocate_field(::Type{T}, mesh::AbstractMesh, location::Symbol=:cpu) where T
     n = location == :cell ? length(mesh.cells) : length(mesh.nodes)
-    if location == :gpu && CUDA.functional()
-        return CuArray{T}(undef, n)
+    if location == :gpu && HAS_CUDA
+        try
+            return CuArray{T}(undef, n)
+        catch
+            @warn "CUDA allocation failed, falling back to CPU"
+            return Array{T}(undef, n)
+        end
     else
         return Array{T}(undef, n)
     end

@@ -8,10 +8,43 @@ export solve!, solve
 
 using LinearAlgebra
 using SparseArrays
-using MPI
-using CUDA
 using Base.Threads
-using LoopVectorization
+
+# Optional dependencies
+const HAS_MPI = try
+    using MPI
+    true
+catch
+    @warn "MPI not available in LinearSolvers, parallel solvers disabled"
+    false
+end
+
+const HAS_CUDA = try
+    using CUDA
+    true
+catch
+    @warn "CUDA not available in LinearSolvers, GPU solvers disabled"
+    false
+end
+
+const HAS_LOOPVECTORIZATION = try
+    using LoopVectorization
+    true
+catch
+    @warn "LoopVectorization not available, using standard loops"
+    false
+end
+
+# Conditional turbo macro
+if HAS_LOOPVECTORIZATION
+    macro fast_loop(expr)
+        return esc(:(@turbo $expr))
+    end
+else
+    macro fast_loop(expr)
+        return esc(expr)
+    end
+end
 
 # Abstract types
 abstract type AbstractLinearSolver end
@@ -47,7 +80,7 @@ function JacobiPreconditioner(A::SparseMatrixCSC)
 end
 
 function apply!(y::Vector, P::JacobiPreconditioner, x::Vector)
-    @turbo for i in eachindex(y)
+    @fast_loop for i in eachindex(y)
         y[i] = P.diag[i] * x[i]
     end
 end
@@ -167,7 +200,7 @@ function solve(solver::PCG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothi
         Ap = A * p
         α = rz_old / dot(p, Ap)
         
-        @turbo for i in eachindex(x)
+        @fast_loop for i in eachindex(x)
             x[i] += α * p[i]
             r[i] -= α * Ap[i]
         end
@@ -193,11 +226,11 @@ function solve(solver::PCG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothi
         β = rz_new / rz_old
         
         if solver.preconditioner !== nothing
-            @turbo for i in eachindex(p)
+            @fast_loop for i in eachindex(p)
                 p[i] = z[i] + β * p[i]
             end
         else
-            @turbo for i in eachindex(p)
+            @fast_loop for i in eachindex(p)
                 p[i] = r[i] + β * p[i]
             end
         end
@@ -241,7 +274,7 @@ function solve(solver::BiCGSTAB, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{
         
         β = (ρ / ρ_old) * (α / ω)
         
-        @turbo for i in eachindex(p)
+        @fast_loop for i in eachindex(p)
             p[i] = r[i] + β * (p[i] - ω * v[i])
         end
         
@@ -257,14 +290,14 @@ function solve(solver::BiCGSTAB, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{
         α = ρ / dot(r0, v)
         
         s = similar(r)
-        @turbo for i in eachindex(s)
+        @fast_loop for i in eachindex(s)
             s[i] = r[i] - α * v[i]
         end
         
         # Check for early convergence
         s_norm = norm(s)
         if s_norm < solver.tol
-            @turbo for i in eachindex(x)
+            @fast_loop for i in eachindex(x)
                 x[i] += α * p[i]
             end
             return SolverResult(x, true, iter, s_norm, residual_history)
@@ -281,7 +314,7 @@ function solve(solver::BiCGSTAB, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{
         
         ω = dot(t, s) / dot(t, t)
         
-        @turbo for i in eachindex(x)
+        @fast_loop for i in eachindex(x)
             x[i] += α * p[i] + ω * s[i]
             r[i] = s[i] - ω * t[i]
         end
@@ -363,7 +396,7 @@ function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Not
             # Arnoldi process
             for i = 1:j
                 H[i, j] = dot(w, V[:, i])
-                @turbo for k_idx in eachindex(w) # Renamed k to k_idx to avoid conflict if w is also named k
+                @fast_loop for k_idx in eachindex(w) # Renamed k to k_idx to avoid conflict if w is also named k
                     w[k_idx] -= H[i, j] * V[k_idx, i]
                 end
             end
@@ -756,12 +789,12 @@ function smooth!(x::Vector{T}, b::Vector{T}, op::MatrixFreeOperator, smoother::M
     for iter = 1:smoother.iterations
         # Compute residual
         op.apply(r, x)
-        @turbo for i in eachindex(r)
+        @fast_loop for i in eachindex(r)
             r[i] = b[i] - r[i]
         end
         
         # Update solution
-        @turbo for i in eachindex(x)
+        @fast_loop for i in eachindex(x)
             x[i] += smoother.diag_inv[i] * r[i]
         end
     end
@@ -821,7 +854,7 @@ function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0
 
         # Calculate residual: r = b - A*x
         A_op.apply(r_vec, x) # r_vec = A_op*x
-        @turbo for i in eachindex(b)
+        @fast_loop for i in eachindex(b)
             r_vec[i] = b[i] - r_vec[i]
         end
         res_norm = norm(r_vec)
@@ -838,7 +871,7 @@ function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0
 
     # Calculate final residual if not converged within maxiter
     A_op.apply(r_vec, x)
-    @turbo for i in eachindex(b)
+    @fast_loop for i in eachindex(b)
         r_vec[i] = b[i] - r_vec[i]
     end
     final_res_norm = norm(r_vec)

@@ -3,6 +3,7 @@ module CFD
 
 # Re-export all submodules
 export CFDCore, Numerics, Physics, Solvers, Utilities
+export AMI, MovingMesh, VortexIdentification, RotorDynamics, DroneMeshGenerator, VTKOutput
 
 # Include all submodules
 include("Core/CFDCore.jl")
@@ -11,11 +12,25 @@ include("Physics/Physics.jl")
 include("Utilities/Utilities.jl")
 include("Solvers/Solvers.jl")
 
+# Include drone simulation modules
+include("Mesh/AMI.jl")
+include("Mesh/MovingMesh.jl")
+include("PostProcessing/VortexIdentification.jl")
+include("Physics/RotorDynamics.jl")
+include("Mesh/DroneMeshGenerator.jl")
+include("IO/VTKOutput.jl")
+
 using .CFDCore
 using .Numerics
 using .Physics
 using .Solvers
 using .Utilities
+using .AMI
+using .MovingMesh
+using .VortexIdentification
+using .RotorDynamics
+using .DroneMeshGenerator
+using .VTKOutput
 
 # ============================================================================
 # Re-export Unicode Mathematical Operators from All Modules
