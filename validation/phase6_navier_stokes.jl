@@ -13,10 +13,11 @@ function test_taylor_green_vortex()
     
     test_results = Dict{String, Bool}()
     
-    # 2D Taylor-Green vortex
+    # 2D Taylor-Green vortex - analytical solution for Navier-Stokes
     # u(x,y,t) = -cos(x)sin(y)exp(-2νt)
-    # v(x,y,t) = sin(x)cos(y)exp(-2νt)
+    # v(x,y,t) = sin(x)cos(y)exp(-2νt)  
     # p(x,y,t) = -0.25(cos(2x) + cos(2y))exp(-4νt)
+    # Satisfies: ∂𝐮/∂t + ∇⋅(𝐮𝐮) = -∇p + ν∇²𝐮
     
     n = 32
     L = 2π

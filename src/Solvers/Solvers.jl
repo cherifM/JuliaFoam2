@@ -6,6 +6,18 @@ export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG
 export SIMPLE, PISO, PIMPLE
 export ForwardEuler, BackwardEuler, CrankNicolson, RungeKutta4
 
+# Parallel HPC solvers
+export ParallelPISO, ParallelSIMPLE, ParallelPIMPLE
+export DomainDecomposition, GhostCellManager, ParallelLinearSolver
+export MetisPartitioner, ParMetisPartitioner, DistributedMesh
+export ParallelFieldCommunicator, LoadBalancer, HPCPerformanceMonitor
+export ParallelMatrixAssembler, DistributedSparseMatrix
+export PETScSolver, DistributedIterativeSolver
+
+# Solver Unicode symbols for enhanced CFD notation
+export 𝒫, 𝒰, 𝒯  # Pressure, velocity, and time operators
+export ∂t, δt  # Time derivative and time step symbols
+
 import ..CFDCore
 import ..Utilities as CFDUtilities  
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
@@ -19,6 +31,11 @@ using .LinearSolvers
 # Include incompressible flow solvers (like PISO)
 include("incompressibleSolvers.jl")
 using .IncompressibleSolvers
+
+# Include parallel HPC solvers
+include("parallelSolvers.jl")
+using .ParallelSolvers
+
 using LinearAlgebra
 using Printf
 using SparseArrays
@@ -754,6 +771,64 @@ function create_channel_mesh(nx::Int, ny::Int, nz::Int)
     # Would create actual structured mesh here
     # return Core.StructuredMesh(dims, origin, spacing, nodes, cells)
 end
+
+# ============================================================================
+# Solver Unicode Symbols for Enhanced CFD Notation
+# ============================================================================
+
+"""
+Solver Unicode symbols for enhanced CFD notation.
+These provide intuitive mathematical operators for solver operations.
+"""
+
+# Pressure-velocity coupling operators
+"""
+    𝒫(field)
+
+Pressure projection operator. Used in pressure-velocity coupling algorithms.
+"""
+function 𝒫(field::Union{ScalarField, VectorField})
+    # Placeholder for pressure projection operator
+    error("Pressure projection operator 𝒫 not yet implemented")
+end
+
+"""
+    𝒰(field)
+
+Velocity predictor operator. Used in pressure-velocity coupling algorithms.
+"""
+function 𝒰(field::Union{ScalarField, VectorField})
+    # Placeholder for velocity predictor operator
+    error("Velocity predictor operator 𝒰 not yet implemented")
+end
+
+"""
+    𝒯(field, Δt)
+
+Time advancement operator. Used for temporal discretization.
+"""
+function 𝒯(field::Union{ScalarField, VectorField}, Δt::Float64)
+    # Placeholder for time advancement operator
+    error("Time advancement operator 𝒯 not yet implemented")
+end
+
+# Time derivative symbols
+"""
+    ∂t(field, scheme=BackwardEuler())
+
+Time derivative operator using Unicode notation.
+"""
+function ∂t(field::Union{ScalarField, VectorField}, scheme::AbstractTimeStepper=BackwardEuler())
+    # Placeholder for time derivative operator
+    error("Time derivative operator ∂t not yet implemented")
+end
+
+"""
+    δt
+
+Unicode symbol for time step (alternative to Δt).
+"""
+const δt = :time_step  # Placeholder constant
 
 end # module Solvers
 

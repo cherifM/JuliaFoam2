@@ -6,10 +6,15 @@ export Incompressible, Compressible, kEpsilon, kOmegaSST, LES, DNS
 export VOF, Eulerian # Lagrangian was mentioned in plane.md but not defined, so omitting for now
 export ThermalModel
 export PISO # PISO struct was defined in this section in plane.md
-export strain_rate_magnitude, production_term, source_terms, wall_distance
+export strain_rate_magnitude, production_term, source_terms, wall_distance, turbulent_viscosity
 export energy_equation, buoyancy_source, turbulent_thermal_diffusivity
 export momentum_equation, momentum_equation_turbulent
 export k_equation, epsilon_equation, solve_rans_step!
+
+# Physics Unicode symbols for enhanced CFD notation
+export ρ_field, μ_field, ν_field, k_field, ε_field, ω_field  # Field constructors
+export Re, Pr, Gr, Ma  # Dimensionless numbers
+export Cμ, Cε1, Cε2, σk, σε  # Turbulence model constants
 
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
@@ -461,5 +466,96 @@ function solve_rans_step!(U::VectorField, p::ScalarField, k::ScalarField, ε::Sc
     
     return νt
 end
+
+# ============================================================================
+# Physics Unicode Symbols and Dimensionless Numbers
+# ============================================================================
+
+"""
+Physics Unicode symbols for enhanced CFD notation.
+These provide intuitive mathematical notation for physical quantities.
+"""
+
+# Field constructor functions using Unicode symbols
+"""
+    ρ_field(name, mesh, data, bcs)
+
+Create a density field using Unicode notation.
+"""
+ρ_field(name, mesh, data, bcs) = ScalarField(name, mesh, data, bcs)
+
+"""
+    μ_field(name, mesh, data, bcs)
+
+Create a dynamic viscosity field using Unicode notation.
+"""
+μ_field(name, mesh, data, bcs) = ScalarField(name, mesh, data, bcs)
+
+"""
+    ν_field(name, mesh, data, bcs)
+
+Create a kinematic viscosity field using Unicode notation.
+"""
+ν_field(name, mesh, data, bcs) = ScalarField(name, mesh, data, bcs)
+
+"""
+    k_field(name, mesh, data, bcs)
+
+Create a turbulent kinetic energy field.
+"""
+k_field(name, mesh, data, bcs) = ScalarField(name, mesh, data, bcs)
+
+"""
+    ε_field(name, mesh, data, bcs)
+
+Create a turbulent dissipation rate field using Unicode notation.
+"""
+ε_field(name, mesh, data, bcs) = ScalarField(name, mesh, data, bcs)
+
+"""
+    ω_field(name, mesh, data, bcs)
+
+Create a specific dissipation rate field using Unicode notation.
+"""
+ω_field(name, mesh, data, bcs) = ScalarField(name, mesh, data, bcs)
+
+# Dimensionless numbers using Unicode notation
+"""
+    Re(ρ, U, L, μ)
+
+Reynolds number: Re = ρUL/μ
+"""
+Re(ρ, U, L, μ) = ρ * U * L / μ
+
+"""
+    Pr(ν, α)
+
+Prandtl number: Pr = ν/α (momentum diffusivity / thermal diffusivity)
+"""
+Pr(ν, α) = ν / α
+
+"""
+    Gr(g, β, ΔT, L, ν)
+
+Grashof number: Gr = gβΔTL³/ν²
+"""
+Gr(g, β, ΔT, L, ν) = g * β * ΔT * L^3 / ν^2
+
+"""
+    Ma(U, c)
+
+Mach number: Ma = U/c (velocity / speed of sound)
+"""
+Ma(U, c) = U / c
+
+# Turbulence model constants using Unicode notation
+"""
+Standard k-ε model constants
+"""
+const Cμ = 0.09      # k-ε model constant
+const Cε1 = 1.44     # k-ε model constant  
+const Cε2 = 1.92     # k-ε model constant
+const σk = 1.0       # Turbulent Prandtl number for k
+const σε = 1.3       # Turbulent Prandtl number for ε
 
 end # module Physics

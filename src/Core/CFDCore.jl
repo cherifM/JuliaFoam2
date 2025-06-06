@@ -5,11 +5,62 @@ export AbstractMesh, AbstractField, AbstractBoundaryCondition, extract_scalar_co
 export StructuredMesh, UnstructuredMesh, Field, ScalarField, VectorField, TensorField
 export Cell, Face, Node, BoundaryCondition, DirichletBC, NeumannBC, RobinBC
 
+# Mathematical Unicode symbols for enhanced readability
+# Type \phi<Tab> for φ, \rho<Tab> for ρ, \nu<Tab> for ν, etc.
+export φ, ρ, 𝐮, ν, μ, γ, α, β, κ, τ, σ, ω, ε, Δt, ∇, Δ, ∂  # Common CFD symbols
+export scalarField, vectorField, tensorField  # Unicode-friendly aliases
+export volScalarField, volVectorField, volTensorField  # OpenFOAM-style aliases
+export surfaceScalarField, surfaceVectorField  # Surface field aliases
+
+# Export OpenFOAM field name mappings
+export openfoam_to_unicode, unicode_to_openfoam
+export UNICODE_FIELD_MAP, OPENFOAM_FIELD_MAP
+
+# Export dimensional analysis
+export Dimensions, dimless, dimTime, dimLength, dimArea, dimVolume
+export dimVelocity, dimAcceleration, dimPressure, dimDensity
+export dimKinematicViscosity, dimDynamicViscosity, dimEnergy, dimTemperature, dimSpecificHeat
+
 using LinearAlgebra
 using SparseArrays
 using StaticArrays
 using MPI
 using CUDA
+
+# ============================================================================
+# Dimensional Analysis System
+# ============================================================================
+
+# Dimensions type for dimensional analysis
+struct Dimensions
+    M::Int     # Mass
+    L::Int     # Length
+    T::Int     # Time
+    K::Int     # Temperature
+    mol::Int   # Amount of substance
+    A::Int     # Electric current
+    cd::Int    # Luminous intensity
+    
+    function Dimensions(M=0, L=0, T=0, K=0, mol=0, A=0, cd=0)
+        new(M, L, T, K, mol, A, cd)
+    end
+end
+
+# Common dimension sets
+const dimless = Dimensions()
+const dimTime = Dimensions(0, 0, 1)
+const dimLength = Dimensions(0, 1, 0)
+const dimArea = Dimensions(0, 2, 0)
+const dimVolume = Dimensions(0, 3, 0)
+const dimVelocity = Dimensions(0, 1, -1)
+const dimAcceleration = Dimensions(0, 1, -2)
+const dimPressure = Dimensions(1, -1, -2)
+const dimDensity = Dimensions(1, -3, 0)
+const dimKinematicViscosity = Dimensions(0, 2, -1)
+const dimDynamicViscosity = Dimensions(1, -1, -1)
+const dimEnergy = Dimensions(1, 2, -2, 0, 0, 0, 0)  # kg⋅m²⋅s⁻²
+const dimTemperature = Dimensions(0, 0, 0, 1, 0, 0, 0)  # K
+const dimSpecificHeat = Dimensions(0, 2, -2, -1, 0, 0, 0)  # m²⋅s⁻²⋅K⁻¹
 
 # Abstract types for extensibility
 abstract type AbstractMesh{T,N} end
@@ -192,6 +243,153 @@ function allocate_field(::Type{T}, mesh::AbstractMesh, location::Symbol=:cpu) wh
     else
         return Array{T}(undef, n)
     end
+end
+
+# ============================================================================
+# Mathematical Unicode Symbol Aliases for Enhanced Scientific Readability
+# ============================================================================
+
+# These provide intuitive mathematical notation that mirrors CFD literature
+# OpenFOAM-style type aliases
+const volScalarField{T,N,M} = Field{T,N,M}
+const volVectorField{T,N,M} = Field{SVector{N,T},N,M}
+const volTensorField{T,N,M} = Field{SMatrix{N,N,T},N,M}
+const surfaceScalarField{T,N,M} = Field{T,N,M}  # Face-centered fields
+const surfaceVectorField{T,N,M} = Field{SVector{N,T},N,M}
+
+# Scalar field type aliases using mathematical symbols
+# Type \phi<Tab> for φ in Julia REPL/editors
+const φ{T,N,M} = Field{T,N,M}  # Generic scalar field (temperature, pressure, concentration)
+const ρ{T,N,M} = Field{T,N,M}  # Density field
+const scalarField{T,N,M} = Field{T,N,M}  # Unicode-friendly alias
+
+# Vector field type aliases
+const vectorField{T,N,M} = Field{SVector{N,T},N,M}  # Unicode-friendly alias
+const 𝐮{T,N,M} = Field{SVector{N,T},N,M}  # Velocity field (Type \bfu<Tab>)
+
+# Tensor field type aliases
+const tensorField{T,N,M} = Field{SMatrix{N,N,T},N,M}  # Unicode-friendly alias
+
+# Common CFD parameter symbols (these would be used as variable names)
+# ν = kinematic viscosity (Type \nu<Tab>)
+# μ = dynamic viscosity (Type \mu<Tab>)
+# γ = diffusion coefficient, thermal conductivity (Type \gamma<Tab>)
+# α = thermal diffusivity, relaxation factor (Type \alpha<Tab>)
+# β = thermal expansion coefficient (Type \beta<Tab>)
+# κ = thermal conductivity (Type \kappa<Tab>)
+# τ = stress tensor (Type \tau<Tab>)
+# σ = surface tension (Type \sigma<Tab>)
+# ω = angular velocity, specific dissipation rate (Type \omega<Tab>)
+# ε = turbulent dissipation rate (Type \epsilon<Tab>)
+# Δt = time step (Type \Delta<Tab>t)
+
+# Mathematical operator function stubs (to be implemented in Numerics module)
+# ∇ = gradient operator (Type \nabla<Tab>)
+# Δ = Laplacian operator (Type \Delta<Tab>)
+# ∂ = partial derivative operator (Type \partial<Tab>)
+
+# ============================================================================
+# OpenFOAM Field Name Mapping for Unicode Integration
+# ============================================================================
+
+"""
+Mapping from OpenFOAM field names to Unicode mathematical notation
+"""
+const UNICODE_FIELD_MAP = Dict{String, String}(
+    "U" => "𝐮",           # Velocity vector (Type \\bfu<Tab>)
+    "p" => "φ",           # Pressure (Type \\phi<Tab>)
+    "T" => "T",           # Temperature (already Unicode-friendly)
+    "k" => "k",           # Turbulent kinetic energy
+    "epsilon" => "ε",     # Turbulent dissipation rate (Type \\epsilon<Tab>)
+    "omega" => "ω",       # Specific dissipation rate (Type \\omega<Tab>)
+    "nut" => "ν_t",       # Turbulent viscosity (Type \\nu<Tab>_t)
+    "alphat" => "α_t",    # Turbulent thermal diffusivity (Type \\alpha<Tab>_t)
+    "rho" => "ρ",         # Density (Type \\rho<Tab>)
+    "mu" => "μ",          # Dynamic viscosity (Type \\mu<Tab>)
+    "nu" => "ν",          # Kinematic viscosity (Type \\nu<Tab>)
+    "alpha" => "α",       # Thermal diffusivity (Type \\alpha<Tab>)
+    "gamma" => "γ",       # Heat capacity ratio (Type \\gamma<Tab>)
+    "kappa" => "κ",       # Thermal conductivity (Type \\kappa<Tab>)
+    "tau" => "τ",         # Stress tensor (Type \\tau<Tab>)
+    "sigma" => "σ",       # Surface tension (Type \\sigma<Tab>)
+    "phi" => "Φ",         # Flux field (Type \\Phi<Tab>)
+    "psi" => "ψ",         # Stream function (Type \\psi<Tab>)
+    "chi" => "χ",         # Scalar transport variable (Type \\chi<Tab>)
+    "zeta" => "ζ",        # Vorticity (Type \\zeta<Tab>)
+    "eta" => "η",         # Efficiency (Type \\eta<Tab>)
+    "theta" => "θ",       # Angle, potential temperature (Type \\theta<Tab>)
+    "lambda" => "λ",      # Eigenvalue, wavelength (Type \\lambda<Tab>)
+    "beta" => "β"         # Thermal expansion coefficient (Type \\beta<Tab>)
+)
+
+"""
+Reverse mapping from Unicode mathematical notation to OpenFOAM field names
+"""
+const OPENFOAM_FIELD_MAP = Dict{String, String}(
+    "𝐮" => "U",
+    "φ" => "p",
+    "ε" => "epsilon",
+    "ω" => "omega",
+    "ν_t" => "nut",
+    "α_t" => "alphat",
+    "ρ" => "rho",
+    "μ" => "mu",
+    "ν" => "nu",
+    "α" => "alpha",
+    "γ" => "gamma",
+    "κ" => "kappa",
+    "τ" => "tau",
+    "σ" => "sigma",
+    "Φ" => "phi",
+    "ψ" => "psi",
+    "χ" => "chi",
+    "ζ" => "zeta",
+    "η" => "eta",
+    "θ" => "theta",
+    "λ" => "lambda",
+    "β" => "beta"
+)
+
+"""
+    openfoam_to_unicode(field_name::String)
+
+Convert OpenFOAM field name to Unicode mathematical notation.
+
+# Arguments
+- `field_name`: OpenFOAM field name (e.g., "U", "p", "epsilon")
+
+# Returns
+- `String`: Unicode mathematical notation (e.g., "𝐮", "φ", "ε")
+
+# Example
+```julia
+unicode_name = openfoam_to_unicode("U")        # Returns "𝐮"
+unicode_name = openfoam_to_unicode("epsilon")  # Returns "ε"
+```
+"""
+function openfoam_to_unicode(field_name::String)
+    return get(UNICODE_FIELD_MAP, field_name, field_name)
+end
+
+"""
+    unicode_to_openfoam(unicode_name::String)
+
+Convert Unicode mathematical notation to OpenFOAM field name.
+
+# Arguments
+- `unicode_name`: Unicode field name (e.g., "𝐮", "φ", "ε")
+
+# Returns
+- `String`: OpenFOAM field name (e.g., "U", "p", "epsilon")
+
+# Example
+```julia
+openfoam_name = unicode_to_openfoam("𝐮")  # Returns "U"
+openfoam_name = unicode_to_openfoam("ε")  # Returns "epsilon"
+```
+"""
+function unicode_to_openfoam(unicode_name::String)
+    return get(OPENFOAM_FIELD_MAP, unicode_name, unicode_name)
 end
 
 end # module CFDCore

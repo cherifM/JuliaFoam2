@@ -13,7 +13,7 @@ function test_convection_diffusion_1d()
     
     test_results = Dict{String, Bool}()
     
-    # Steady convection-diffusion: U∂φ/∂x = α∂²φ/∂x²
+    # Steady convection-diffusion: ∇⋅(Uφ) = α∇²φ 
     # BC: φ(0) = 0, φ(1) = 1
     # Analytical: φ(x) = (exp(Pe*x) - 1)/(exp(Pe) - 1), Pe = U/α
     

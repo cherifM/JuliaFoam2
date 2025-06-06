@@ -8,6 +8,10 @@ export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
 export read_openfoam_mesh, read_openfoam_points, read_openfoam_faces, read_openfoam_owner
 export create_unit_cube_mesh, create_periodic_mesh_2d # BlockMesh functions
 
+# Utilities Unicode symbols for enhanced notation
+export ℳ, 𝒱, ℱ  # Mesh, Volume, and Force operators
+export ∫, ∮, Σ  # Integration symbols
+
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, UnstructuredMesh, StructuredMesh, TensorField
 using ..Numerics # For fvc, fvm, etc. if used by utility functions implicitly
@@ -620,6 +624,82 @@ function create_periodic_mesh_2d(nx::Int, ny::Int, lx::Float64, ly::Float64)
     
     block_dict = BlockMesh.BlockMeshDict{T}(1.0, vertices, blocks, edges, boundaries, nothing)
     return BlockMesh.generate_mesh(block_dict)
+end
+
+# ============================================================================
+# Utilities Unicode Symbols for Enhanced CFD Notation
+# ============================================================================
+
+"""
+Utilities Unicode symbols for enhanced CFD notation.
+These provide intuitive mathematical notation for mesh and post-processing operations.
+"""
+
+# Mesh and geometry operators
+"""
+    ℳ(mesh_params...)
+
+Mesh generation operator using Unicode notation.
+"""
+function ℳ(mesh_params...)
+    # Placeholder for mesh generation operator
+    error("Mesh generation operator ℳ not yet implemented")
+end
+
+"""
+    𝒱(mesh)
+
+Volume calculation operator. Computes total volume of mesh.
+"""
+function 𝒱(mesh::AbstractMesh)
+    total_volume = 0.0
+    for cell in mesh.cells
+        total_volume += cell.volume
+    end
+    return total_volume
+end
+
+"""
+    ℱ(field, patch_names)
+
+Force calculation operator using Unicode notation.
+"""
+function ℱ(field::Union{ScalarField, VectorField}, patch_names::Vector{String})
+    return calculate_forces(field, patch_names)
+end
+
+# Integration symbols
+"""
+    ∫(integrand, domain)
+
+Volume integral operator using Unicode notation.
+"""
+function ∫(integrand::Union{ScalarField, VectorField}, domain::AbstractMesh)
+    # Placeholder for volume integration
+    error("Volume integral operator ∫ not yet implemented")
+end
+
+"""
+    ∮(integrand, boundary)
+
+Surface integral operator using Unicode notation.
+"""
+function ∮(integrand::Union{ScalarField, VectorField}, boundary::Vector{String})
+    # Placeholder for surface integration
+    error("Surface integral operator ∮ not yet implemented")
+end
+
+"""
+    Σ(field)
+
+Summation operator for field values.
+"""
+function Σ(field::Union{ScalarField, VectorField})
+    if field isa ScalarField
+        return sum(field.data)
+    else
+        return sum(norm(v) for v in field.data)
+    end
 end
 
 end # module Utilities

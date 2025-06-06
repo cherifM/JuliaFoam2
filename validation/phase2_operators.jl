@@ -24,11 +24,11 @@ function test_gradient_operator()
         # Test case: φ = x² + 2y² + 3z²
         # Analytical gradient: ∇φ = (2x, 4y, 6z)
         φ_data = [c.center[1]^2 + 2*c.center[2]^2 + 3*c.center[3]^2 for c in mesh.cells]
-        φ = create_scalar_field(:phi, mesh, φ_data)
+        φ_field = create_scalar_field(:phi, mesh, φ_data)
         
         try
-            # Calculate gradient
-            grad_φ = CFD.Numerics.fvc.grad(φ)
+            # Calculate gradient using Unicode operator
+            grad_φ = ∇φ_field
             
             # Compare with analytical
             errors_cell = Float64[]
@@ -88,7 +88,8 @@ function test_divergence_operator()
     U_rot = create_vector_field(:U_rot, mesh, U_rot_data)
     
     try
-        div_U_rot = CFD.Numerics.fvc.div(U_rot)
+        # Use convenience function for divergence
+        div_U_rot = divergence(U_rot)
         max_div = maximum(abs.(div_U_rot.data))
         test_results["div_free_field"] = max_div < 1e-6  # Relaxed tolerance
         println(" Max divergence: $(scientific_notation(max_div))")
@@ -110,7 +111,8 @@ function test_divergence_operator()
     U_linear = create_vector_field(:U_linear, mesh, U_linear_data)
     
     try
-        div_U_linear = CFD.Numerics.fvc.div(U_linear)
+        # Use convenience function for divergence  
+        div_U_linear = divergence(U_linear)
         div_errors = abs.(div_U_linear.data .- 3.0)
         max_error = maximum(div_errors)
         test_results["div_linear_field"] = max_error < 1.0  # Relaxed tolerance

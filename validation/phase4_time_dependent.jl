@@ -13,7 +13,7 @@ function test_unsteady_diffusion()
     
     test_results = Dict{String, Bool}()
     
-    # 1D heat equation: ∂T/∂t = α∂²T/∂x²
+    # 1D heat equation: ∂T/∂t = α∇²T
     # IC: T(x,0) = sin(πx)
     # BC: T(0,t) = T(1,t) = 0
     # Analytical: T(x,t) = sin(πx)exp(-απ²t)

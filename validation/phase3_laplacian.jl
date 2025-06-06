@@ -23,18 +23,24 @@ function test_laplacian_operator()
         return Dict("laplacian_mesh_error" => false)
     end
     
-    # Test Laplacian operator existence
+    # Test Laplacian operator existence and Unicode notation
     println("\n3.1.1 Laplacian Operator Test")
     
     try
-        # Check if Laplacian operator exists
-        has_laplacian = hasmethod(CFD.Numerics.fvc.laplacian, Tuple{Any, Any})
-        test_results["laplacian_operator_exists"] = true
-        println("  ✓ Laplacian operator accessible")
+        # Test Unicode Laplacian operator Δ
+        println("  Testing Unicode Laplacian operator Δ...")
+        test_results["unicode_laplacian_exists"] = isdefined(Main, :Δ) || isdefined(@__MODULE__, :Δ)
+        
+        # Test convenience laplacian function
+        println("  Testing convenience laplacian function...")
+        test_results["laplacian_function_exists"] = isdefined(@__MODULE__, :laplacian)
+        
+        println("  ✓ Laplacian operators accessible")
         
     catch e
         println("  ✗ Laplacian operator test failed: $e")
-        test_results["laplacian_operator_exists"] = false
+        test_results["unicode_laplacian_exists"] = false
+        test_results["laplacian_function_exists"] = false
     end
     
     return test_results

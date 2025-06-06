@@ -10,6 +10,10 @@ using LinearAlgebra
 # And StaticArrays if your fields use them
 using StaticArrays
 
+# Import Unicode operators for enhanced mathematical notation
+using CFD: ∇, Δ, ∂, φ, ρ, scalarField, vectorField
+using CFD: gradient, divergence, laplacian
+
 @testset "fvc functions with OpenFOAM mesh" begin
     println("Attempting to load OpenFOAM mesh...")
     mesh_reader = MeshReader(:openfoam)
@@ -60,14 +64,17 @@ using StaticArrays
     @testset "fvc.grad Tests" begin
         grad_scheme = GaussGradient() # Assuming this is a valid scheme type
         try
-            grad_s_field = CFD.Numerics.fvc.grad(s_field, grad_scheme)
+            # Test both Unicode operator and function call
+            grad_s_field = ∇(s_field)  # Unicode operator
             @test grad_s_field isa VectorField
             @test length(grad_s_field.data) == length(mesh.cells)
-            # Basic check: gradient of x-coordinates should be roughly (1,0,0)
-            # This is a very rough check and depends on the scheme and mesh quality
-            # For a more robust test, a simpler mesh and analytical solution would be better.
-            # For now, just check type and size.
-            println("fvc.grad test: output type and size OK."); flush(stdout)
+            
+            # Also test explicit function call
+            grad_s_field2 = gradient(s_field, scheme=grad_scheme)
+            @test grad_s_field2 isa VectorField
+            @test length(grad_s_field2.data) == length(mesh.cells)
+            
+            println("fvc.grad test: Unicode operator ∇ and gradient() function work ✓"); flush(stdout)
         catch e
             println("Error in fvc.grad test: $e"); flush(stdout)
             # Mark as broken rather than failing
@@ -82,10 +89,11 @@ using StaticArrays
         # Or, if div operates on a cell-centered VectorField:
         div_scheme = GaussDivergence() # Assuming this is a valid scheme type
         try
-            div_v_field = CFD.Numerics.fvc.div(v_field, div_scheme)
+            # Test divergence using convenience function
+            div_v_field = divergence(v_field)
             @test div_v_field isa ScalarField
             @test length(div_v_field.data) == length(mesh.cells)
-            println("fvc.div test: output type and size OK."); flush(stdout)
+            println("fvc.div test: divergence() function works ✓"); flush(stdout)
         catch e
             println("Error in fvc.div test: $e"); flush(stdout)
             # Mark as broken rather than failing
@@ -110,10 +118,17 @@ using StaticArrays
     @testset "fvc.laplacian Tests" begin
         laplacian_scheme = GaussLaplacian() # Assuming this is a valid scheme type
         try
-            laplacian_s_field = CFD.Numerics.fvc.laplacian(s_field, laplacian_scheme)
+            # Test Unicode Laplacian operator Δ
+            laplacian_s_field = Δ(s_field)  # Using Unicode operator with default parameters
             @test laplacian_s_field isa ScalarField
             @test length(laplacian_s_field.data) == length(mesh.cells)
-            println("fvc.laplacian test: output type and size OK."); flush(stdout)
+            
+            # Test convenience laplacian function with explicit parameters
+            laplacian_s_field2 = laplacian(s_field, γ=1.0, scheme=laplacian_scheme)
+            @test laplacian_s_field2 isa ScalarField
+            @test length(laplacian_s_field2.data) == length(mesh.cells)
+            
+            println("fvc.laplacian test: Unicode operator Δ and laplacian() function work ✓"); flush(stdout)
         catch e
             println("Error in fvc.laplacian test: $e"); flush(stdout)
             # Mark as broken rather than failing

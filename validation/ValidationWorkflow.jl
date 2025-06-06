@@ -13,6 +13,11 @@ using Printf
 using Statistics
 using StaticArrays
 
+# Import Unicode operators for enhanced mathematical notation
+using CFD: ∇, Δ, ∂, φ, ρ, scalarField, vectorField
+using CFD: Re, Pr, gradient, divergence, laplacian
+using CFD: openfoam_to_unicode, unicode_to_openfoam
+
 # Import Statistics functions explicitly  
 using Statistics: mean
 
@@ -38,15 +43,21 @@ function scientific_notation(x)
     end
 end
 
-# Helper function to create fields for validation tests
+# Helper function to create fields for validation tests using Unicode notation
 function create_scalar_field(name::Symbol, mesh, data::Vector{Float64})
     bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
-    return CFDCore.Field{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+    return φ{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
 end
 
 function create_vector_field(name::Symbol, mesh, data::Vector{SVector{3,Float64}})
     bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
-    return CFDCore.Field{SVector{3,Float64}, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+    return vectorField{SVector{3,Float64}, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+end
+
+# Helper to create density field using Unicode notation
+function create_density_field(name::Symbol, mesh, data::Vector{Float64})
+    bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
+    return ρ{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
 end
 
 # Include all validation phase files
