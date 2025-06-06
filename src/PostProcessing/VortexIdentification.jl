@@ -73,7 +73,7 @@ function QCriterion(U::VectorField{SVector{N,T},N,M}) where {N,T,M<:AbstractMesh
 end
 
 # Calculate Lambda2 criterion
-function Lambda2(U::VectorField{SVector{N,T},N,M}) where {N,T,M<:AbstractMesh}
+function Lambda2(U::VectorField{SVector{N,T},N,MeshType}) where {N,T,MeshType<:AbstractMesh}
     mesh = U.mesh
     gradU = velocityGradientTensor(U)
     

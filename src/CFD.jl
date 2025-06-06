@@ -1,9 +1,10 @@
-# src/CFD.jl - Main module file
+# src/CFD.jl - Main module file with Enhanced Unicode DSL
 module CFD
 
 # Re-export all submodules
 export CFDCore, Numerics, Physics, Solvers, Utilities
 export AMI, MovingMesh, VortexIdentification, RotorDynamics, DroneMeshGenerator, VTKOutput
+export UnicodeDSL, SmartValidation, InteractiveHelpers
 
 # Include all submodules
 include("Core/CFDCore.jl")
@@ -12,6 +13,13 @@ include("Physics/Physics.jl")
 include("Utilities/Utilities.jl")
 include("Solvers/Solvers.jl")
 
+# Include enhanced core modules
+include("Core/UnicodeDSL.jl")
+include("Core/SmartValidation.jl")
+include("Core/InteractiveHelpers.jl")
+include("Core/MinimalCFD.jl")
+include("Core/MathematicalCFD.jl")
+
 # Include drone simulation modules
 include("Mesh/AMI.jl")
 include("Mesh/MovingMesh.jl")
@@ -19,18 +27,25 @@ include("PostProcessing/VortexIdentification.jl")
 include("Physics/RotorDynamics.jl")
 include("Mesh/DroneMeshGenerator.jl")
 include("IO/VTKOutput.jl")
+include("IO/TimeStepWriter.jl")
 
 using .CFDCore
 using .Numerics
 using .Physics
 using .Solvers
 using .Utilities
+using .UnicodeDSL
+using .SmartValidation
+using .InteractiveHelpers
+using .MinimalCFD
+using .MathematicalCFD
 using .AMI
 using .MovingMesh
 using .VortexIdentification
 using .RotorDynamics
 using .DroneMeshGenerator
 using .VTKOutput
+using .TimeStepWriter
 
 # ============================================================================
 # Re-export Unicode Mathematical Operators from All Modules
@@ -60,7 +75,7 @@ using .Solvers: 𝒫, 𝒰, 𝒯, ∂t, δt
 using .Utilities: ℳ, 𝒱, ℱ, ∫, ∮, Σ
 
 # Export all Unicode symbols for convenient access
-export φ, ρ, 𝐮  # Field type aliases
+export φ, ρ, 𝐮, 𝐓  # Field type aliases
 export ∇, Δ, ∂, 𝛻, 𝜕  # Mathematical operators
 export scalarField, vectorField, tensorField  # Field type aliases
 export volScalarField, volVectorField, volTensorField  # OpenFOAM-style aliases
@@ -75,5 +90,32 @@ export Dimensions, dimless, dimTime, dimLength, dimArea, dimVolume  # Dimensiona
 export dimVelocity, dimAcceleration, dimPressure, dimDensity
 export dimKinematicViscosity, dimDynamicViscosity, dimEnergy, dimTemperature, dimSpecificHeat
 export gradient, divergence, laplacian  # Convenience functions
+
+# Enhanced Unicode DSL exports
+export D, 𝕊, Ω  # Enhanced mathematical operators (safe symbols)
+export @equation, @solver, @physics, @algorithm  # Macros for defining equations and solvers
+export solve, →  # Main solve function and arrow operator
+
+# Boundary condition macro from both modules
+export @bc  # From UnicodeDSL and MinimalCFD
+
+# Minimal CFD exports (Ultra-concise interface)
+export read_mesh, set_bc!, solve!, PISO, SIMPLE, PIMPLE
+export auto_mesh, run_blockMesh
+
+# Mathematical CFD exports (Complete integration)
+export smart_solve, auto_case, load_case, save_case
+export structured_mesh, unstructured_mesh
+export equation_to_solver, detect_physics
+
+# Smart validation and helper exports
+export validated_solve, show_patches, generate_bc_template, analyze_mesh
+export check_bc_completeness, interactive_bc_setup
+export register_field!, register_bc!, apply_default_bcs!, validate_physical_bounds
+export SetupError, SolverError, BCError, CFDError
+
+# Time step output exports
+export TimeSeriesWriter, write_time_step!, setup_time_step_output
+export time_directory_name, initialize_case_structure, write_time_info
 
 end # module CFD

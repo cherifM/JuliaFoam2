@@ -346,10 +346,18 @@ end
 # Parallel CFD Solver
 # ============================================================================
 
-struct ParallelCFDSolver{S<:AbstractCoupledSolver}
-    local_solver::S
-    comm::MPI.Comm
-    decomposition::CFDUtilities.DomainDecomposition
+if HAS_MPI_SOLVERS
+    struct ParallelCFDSolver{S<:AbstractCoupledSolver}
+        local_solver::S
+        comm::MPI.Comm
+        decomposition::CFDUtilities.DomainDecomposition
+    end
+else
+    struct ParallelCFDSolver{S<:AbstractCoupledSolver}
+        local_solver::S
+        comm::Nothing
+        decomposition::Nothing
+    end
 end
 
 function solve!(solver::ParallelCFDSolver,
@@ -742,14 +750,20 @@ function apply_boundary_conditions!(field::CFDCore.Field)
     end
 end
 
-function exchange_ghost_cells!(field::CFDCore.Field, decomp::CFDUtilities.DomainDecomposition, comm::MPI.Comm)
-    # Exchange ghost cell values between MPI ranks
-    rank = MPI.Comm_rank(comm)
-    size = MPI.Comm_size(comm)
-    
-    # Would implement actual ghost cell exchange here
-    # This is a placeholder
-    MPI.Barrier(comm)
+if HAS_MPI_SOLVERS
+    function exchange_ghost_cells!(field::CFDCore.Field, decomp::CFDUtilities.DomainDecomposition, comm::MPI.Comm)
+        # Exchange ghost cell values between MPI ranks
+        rank = MPI.Comm_rank(comm)
+        size = MPI.Comm_size(comm)
+        
+        # Would implement actual ghost cell exchange here
+        # This is a placeholder
+    end
+else
+    function exchange_ghost_cells!(field::CFDCore.Field, decomp, comm)
+        # No-op when MPI not available
+        @warn "MPI not available, ghost cell exchange disabled"
+    end
 end
 
 function compute_sgs_viscosity(model::Physics.LES, U::CFDCore.VectorField, mesh::CFDCore.AbstractMesh)

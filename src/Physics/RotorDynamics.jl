@@ -356,7 +356,7 @@ end
 
 # Drone-specific setup
 function setupDroneSimulation(meshFile::String; 
-                            droneConfig::Dict = Dict()) where T
+                            droneConfig::Dict = Dict())
     T = Float64
     
     # Default configuration for quadcopter

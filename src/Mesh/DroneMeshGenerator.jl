@@ -297,7 +297,7 @@ end
 
 # Add boundary layers (placeholder)
 function addBoundaryLayers(mesh::UnstructuredMesh{T,3}, patches::Vector{String}) where T
-    println("Adding boundary layers to patches: $(join(patches, \", \")) (placeholder)")
+    println("Adding boundary layers to patches: $(join(patches, ", ")) (placeholder)")
     # Would implement boundary layer generation
 end
 
