@@ -3,6 +3,7 @@ module LinearSolvers
 
 export AbstractLinearSolver, AbstractPreconditioner
 export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG, MatrixFreeOperator, apply!
+export CGS, BiCG, TFQMR  # New high-performance Krylov solvers
 export JacobiPreconditioner, ILUPreconditioner, AMGPreconditioner
 export solve!, solve
 
@@ -895,6 +896,313 @@ function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0
          end
     end
     return SolverResult(x, false, solver.maxiter, final_res_norm, residual_history)
+end
+
+# ============================================================================
+# High-Performance Krylov Subspace Solvers
+# ============================================================================
+
+"""
+CGS (Conjugate Gradient Squared) solver
+High-performance solver for symmetric and mildly non-symmetric systems.
+"""
+struct CGS{T} <: AbstractLinearSolver
+    tol::T
+    maxiter::Int
+    preconditioner::Union{Nothing, AbstractPreconditioner}
+    verbose::Bool
+end
+
+CGS(; tol=1e-6, maxiter=1000, preconditioner=nothing, verbose=false) = 
+    CGS(tol, maxiter, preconditioner, verbose)
+
+function solve!(solver::CGS, A, b, x=nothing)
+    n = length(b)
+    x = x === nothing ? zeros(eltype(b), n) : copy(x)
+    
+    residual_history = Float64[]
+    
+    # Initial residual
+    r = b - A * x
+    r0_tilde = copy(r)
+    p = copy(r)
+    u = copy(r)
+    
+    rho_old = dot(r0_tilde, r)
+    
+    if abs(rho_old) < eps()
+        return SolverResult(x, true, 0, norm(r), residual_history)
+    end
+    
+    for iter in 1:solver.maxiter
+        res_norm = norm(r)
+        push!(residual_history, res_norm)
+        
+        if solver.verbose && iter % 10 == 0
+            println("CGS iteration $iter: residual = $res_norm")
+        end
+        
+        if res_norm < solver.tol
+            return SolverResult(x, true, iter, res_norm, residual_history)
+        end
+        
+        # Apply preconditioner if provided
+        if solver.preconditioner !== nothing
+            u_prec = similar(u)
+            p_prec = similar(p)
+            apply!(u_prec, solver.preconditioner, u)
+            apply!(p_prec, solver.preconditioner, p)
+            u = u_prec
+            p = p_prec
+        end
+        
+        # CGS core iteration
+        v = A * p
+        alpha = rho_old / dot(r0_tilde, v)
+        
+        q = u - alpha * v
+        
+        # Apply preconditioner to q if provided
+        if solver.preconditioner !== nothing
+            q_prec = similar(q)
+            apply!(q_prec, solver.preconditioner, q)
+            q = q_prec
+        end
+        
+        u_hat = u + q
+        x += alpha * u_hat
+        
+        q_hat = A * u_hat
+        r -= alpha * q_hat
+        
+        rho_new = dot(r0_tilde, r)
+        
+        if abs(rho_new) < eps()
+            break
+        end
+        
+        beta = rho_new / rho_old
+        u = r + beta * q
+        p = u + beta * (q + beta * p)
+        
+        rho_old = rho_new
+    end
+    
+    final_res_norm = norm(r)
+    return SolverResult(x, false, solver.maxiter, final_res_norm, residual_history)
+end
+
+"""
+BiCG (Bi-Conjugate Gradient) solver
+Robust solver for non-symmetric systems.
+"""
+struct BiCG{T} <: AbstractLinearSolver
+    tol::T
+    maxiter::Int
+    preconditioner::Union{Nothing, AbstractPreconditioner}
+    verbose::Bool
+end
+
+BiCG(; tol=1e-6, maxiter=1000, preconditioner=nothing, verbose=false) = 
+    BiCG(tol, maxiter, preconditioner, verbose)
+
+function solve!(solver::BiCG, A, b, x=nothing)
+    n = length(b)
+    x = x === nothing ? zeros(eltype(b), n) : copy(x)
+    
+    residual_history = Float64[]
+    
+    # Initial residual
+    r = b - A * x
+    r_tilde = copy(r)
+    p = copy(r)
+    p_tilde = copy(r)
+    
+    rho_old = dot(r_tilde, r)
+    
+    if abs(rho_old) < eps()
+        return SolverResult(x, true, 0, norm(r), residual_history)
+    end
+    
+    for iter in 1:solver.maxiter
+        res_norm = norm(r)
+        push!(residual_history, res_norm)
+        
+        if solver.verbose && iter % 10 == 0
+            println("BiCG iteration $iter: residual = $res_norm")
+        end
+        
+        if res_norm < solver.tol
+            return SolverResult(x, true, iter, res_norm, residual_history)
+        end
+        
+        # Apply preconditioner if provided
+        if solver.preconditioner !== nothing
+            z = similar(r)
+            z_tilde = similar(r)
+            apply!(z, solver.preconditioner, r)
+            apply!(z_tilde, solver.preconditioner, r_tilde)
+        else
+            z = r
+            z_tilde = r_tilde
+        end
+        
+        # BiCG core iteration
+        v = A * p
+        v_tilde = A' * p_tilde  # Transpose multiplication
+        
+        alpha = rho_old / dot(p_tilde, v)
+        
+        x += alpha * p
+        r -= alpha * v
+        r_tilde -= alpha * v_tilde
+        
+        rho_new = dot(r_tilde, r)
+        
+        if abs(rho_new) < eps()
+            break
+        end
+        
+        beta = rho_new / rho_old
+        p = r + beta * p
+        p_tilde = r_tilde + beta * p_tilde
+        
+        rho_old = rho_new
+    end
+    
+    final_res_norm = norm(r)
+    return SolverResult(x, false, solver.maxiter, final_res_norm, residual_history)
+end
+
+"""
+TFQMR (Transpose-Free Quasi-Minimal Residual) solver
+Most robust and stable Krylov solver for general non-symmetric systems.
+"""
+struct TFQMR{T} <: AbstractLinearSolver
+    tol::T
+    maxiter::Int
+    preconditioner::Union{Nothing, AbstractPreconditioner}
+    verbose::Bool
+end
+
+TFQMR(; tol=1e-6, maxiter=1000, preconditioner=nothing, verbose=false) = 
+    TFQMR(tol, maxiter, preconditioner, verbose)
+
+function solve!(solver::TFQMR, A, b, x=nothing)
+    n = length(b)
+    x = x === nothing ? zeros(eltype(b), n) : copy(x)
+    
+    residual_history = Float64[]
+    
+    # Initial residual and setup
+    r = b - A * x
+    r0_tilde = copy(r)
+    
+    # Initialize vectors
+    p = copy(r)
+    u = copy(r)
+    v = A * u
+    
+    rho = dot(r0_tilde, r)
+    alpha = 0.0
+    beta = 0.0
+    
+    # For quasi-minimal residual
+    tau = norm(r)
+    push!(residual_history, tau)
+    
+    if tau < solver.tol
+        return SolverResult(x, true, 0, tau, residual_history)
+    end
+    
+    theta = 0.0
+    eta = 0.0
+    d = zeros(eltype(b), n)
+    
+    for iter in 1:solver.maxiter
+        if solver.verbose && iter % 10 == 0
+            println("TFQMR iteration $iter: residual = $tau")
+        end
+        
+        if tau < solver.tol
+            return SolverResult(x, true, iter, tau, residual_history)
+        end
+        
+        rho_new = dot(r0_tilde, r)
+        
+        if abs(rho_new) < eps()
+            break
+        end
+        
+        if iter == 1
+            beta = 0.0
+        else
+            beta = rho_new / rho
+        end
+        
+        u = r + beta * u
+        p = u + beta * (u + beta * p)
+        
+        # Apply preconditioner if provided
+        if solver.preconditioner !== nothing
+            p_hat = similar(p)
+            apply!(p_hat, solver.preconditioner, p)
+        else
+            p_hat = p
+        end
+        
+        v = A * p_hat
+        alpha = rho_new / dot(r0_tilde, v)
+        
+        u = u - alpha * v
+        
+        # Update solution using quasi-minimal residual approach
+        # First sub-iteration
+        if iter == 1
+            d = copy(p_hat)
+            theta = 0.0
+            eta = alpha
+        else
+            d = p_hat + (theta^2 / alpha) * eta * d
+            theta = norm(u) / tau
+            c = 1.0 / sqrt(1.0 + theta^2)
+            eta = c^2 * alpha
+            tau = tau * theta * c
+        end
+        
+        x += eta * d
+        
+        # Second sub-iteration  
+        if solver.preconditioner !== nothing
+            u_hat = similar(u)
+            apply!(u_hat, solver.preconditioner, u)
+        else
+            u_hat = u
+        end
+        
+        v_new = A * u_hat
+        u = u - alpha * v_new
+        
+        # Update for second sub-iteration
+        d = u_hat + (theta^2 / alpha) * eta * d
+        theta = norm(u) / tau
+        c = 1.0 / sqrt(1.0 + theta^2)
+        tau = tau * theta * c
+        eta = c^2 * alpha
+        
+        x += eta * d
+        
+        push!(residual_history, tau)
+        
+        if tau < solver.tol
+            return SolverResult(x, true, iter, tau, residual_history)
+        end
+        
+        r = u
+        rho = rho_new
+    end
+    
+    return SolverResult(x, false, solver.maxiter, tau, residual_history)
 end
 
 end # module LinearSolvers

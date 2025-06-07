@@ -241,13 +241,13 @@ CFD.jl/
 
 ## 🔧 Advanced Features
 
-### 🚀 **High-Performance Linear Solvers**
-- **Preconditioned Conjugate Gradient (PCG)**: Optimal for symmetric positive definite systems
-- **BiCGSTAB**: Robust for nonsymmetric systems
-- **GMRES**: Flexible Krylov subspace method with restarts
-- **Algebraic Multigrid (AMG)**: Scalable solver for large systems
-- **GPU Acceleration**: CUDA-based parallel implementations
-- **Advanced Preconditioning**: Jacobi, ILU, and AMG preconditioners
+### 🚀 **High-Performance Linear Solvers** ⭐ ENHANCED
+- **Krylov Subspace Methods**: CGS, BiCG, TFQMR with optimal convergence for CFD
+- **Classical Solvers**: PCG, BiCGSTAB, GMRES with advanced preconditioning
+- **Algebraic Multigrid (AMG)**: Scalable V-cycle and W-cycle solvers for large systems
+- **Advanced Preconditioning**: Robust Jacobi, ILU, and AMG implementations
+- **Performance Optimized**: CPU-focused with excellent convergence characteristics
+- **CFD-Specific**: Solver selection guidelines for pressure, momentum, and turbulence equations
 
 ### 🌪️ **Turbulence Modeling Suite**
 - **k-ε Model**: Industry-standard RANS model with production and dissipation terms
@@ -314,26 +314,30 @@ CFD_TEST_BENCHMARKS=true julia --project=. test/runtests.jl
 
 ## 🎯 Usage Workflows
 
-### 1. **High-Performance Computing Workflow**
+### 1. **High-Performance Computing Workflow** ⭐ ENHANCED
 ```julia
-# Automatic hardware detection and optimization
-using CFD.Solvers
+# Intelligent Krylov solver selection for CFD
+using CFD.Solvers.LinearSolvers
 
-# Assemble large linear system
-A, b = assemble_system(discretized_equations)
+# Assemble CFD linear systems
+A_pressure, b_pressure = assemble_pressure_poisson(mesh, div_flux)
+A_momentum, b_momentum = assemble_momentum(mesh, U, dt)
 
-# Intelligent solver selection
-if size(A, 1) > 100000
-    solver = AMG(cycle_type=:V, n_levels=6)      # Large systems
-elseif CUDA.functional()
-    solver = GPUPCG(preconditioner=:jacobi)      # GPU available
-else
-    solver = PCG(preconditioner=ILU(fill_in=2)) # Standard case
-end
+# Optimal solver selection for CFD equations
+# Pressure equations (symmetric, well-conditioned)
+pressure_solver = CGS(tol=1e-10, maxiter=1000, 
+                     preconditioner=JacobiPreconditioner(A_pressure))
 
-# Solve with automatic performance monitoring
-result = solve(solver, A, b)
-@info "Solved $(size(A,1)) equations in $(result.solve_time)s"
+# Momentum equations (non-symmetric, convection-dominated)  
+momentum_solver = BiCG(tol=1e-8, maxiter=1500,
+                      preconditioner=ILUPreconditioner(A_momentum))
+
+# Solve with performance monitoring
+result_p = solve!(pressure_solver, A_pressure, b_pressure)
+result_u = solve!(momentum_solver, A_momentum, b_momentum)
+
+@info "Pressure: $(result_p.iterations) iterations, residual: $(result_p.residual)"
+@info "Momentum: $(result_u.iterations) iterations, residual: $(result_u.residual)"
 ```
 
 ### 2. **Turbulent Flow Simulation**

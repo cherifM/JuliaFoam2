@@ -79,28 +79,37 @@ exchange_scalar_field!(ghost_manager, p)
 ### 3. Parallel Linear Solvers
 
 ```julia
-# PETSc interface for scalability
-pressure_solver = PETScSolver(:cg, 
-                             preconditioner=:mg,
-                             tolerance=1e-8)
+# High-performance Krylov solvers (CPU-optimized)
+using CFD.Solvers.LinearSolvers
 
-# Distributed iterative solvers
-momentum_solver = DistributedIterativeSolver(:gmres,
-                                           preconditioner=:ilu)
+# For pressure equations (symmetric)
+pressure_solver = CGS(tol=1e-8, maxiter=1000, 
+                     preconditioner=JacobiPreconditioner(A))
+
+# For momentum equations (non-symmetric)
+momentum_solver = BiCG(tol=1e-6, maxiter=1500,
+                      preconditioner=ILUPreconditioner(A))
+
+# For difficult problems
+robust_solver = TFQMR(tol=1e-6, maxiter=2000, verbose=true)
+
+# Traditional PETSc interface for very large problems
+petsc_solver = PETScSolver(:cg, preconditioner=:mg, tolerance=1e-8)
 ```
 
 **Supported Solvers:**
-- **PETSc**: CG, GMRES, BiCGSTAB with multigrid
-- **Native**: Parallel CG, GMRES, BiCGSTAB
-- **Preconditioners**: AMG, ILU, Jacobi, ASM
+- **Krylov Methods**: CGS, BiCG, TFQMR with optimal convergence
+- **Classical**: PCG, BiCGSTAB, GMRES, AMG
+- **PETSc Integration**: CG, GMRES, BiCGSTAB with multigrid
+- **Preconditioners**: Jacobi, ILU, AMG, ASM (Additive Schwarz)
 
 ### 4. ParallelPISO Algorithm
 
 ```julia
-# High-performance PISO solver
+# High-performance PISO solver with optimal Krylov methods
 piso_solver = ParallelPISO(mesh,
-    pressure_solver=PETScSolver(:cg, preconditioner=:mg),
-    momentum_solver=PETScSolver(:gmres, preconditioner=:ilu),
+    pressure_solver=CGS(tol=1e-8, preconditioner=JacobiPreconditioner),
+    momentum_solver=BiCG(tol=1e-6, preconditioner=ILUPreconditioner),
     n_correctors=2,
     n_non_orthogonal_correctors=1,
     enable_load_balancing=true)

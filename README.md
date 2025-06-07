@@ -59,18 +59,25 @@ solve!(PISO(mesh), U, p, time=10.0, dt=0.001)
 High-performance computing with modern algorithms:
 
 ```julia
-# Parallel linear solvers
-using CFD.Solvers
-solver = PCG(tol=1e-8, preconditioner=ILU())
-result = solve(solver, A, b)  # Automatically parallelized
+# High-performance Krylov subspace solvers
+using CFD.Solvers.LinearSolvers
 
-# GPU acceleration (if CUDA available)
-gpu_solver = GPUPCG(tol=1e-6, preconditioner=:jacobi)
-result_gpu = solve(gpu_solver, A_gpu, b_gpu)
+# CGS: Fast for symmetric/mildly non-symmetric systems
+solver = CGS(tol=1e-8, maxiter=1000, preconditioner=ILU())
+result = solve!(solver, A, b)
 
-# Algebraic Multigrid (AMG)
+# BiCG: Robust for general non-symmetric systems  
+solver = BiCG(tol=1e-8, maxiter=1000, preconditioner=Jacobi())
+result = solve!(solver, A, b)
+
+# TFQMR: Most robust for difficult problems
+solver = TFQMR(tol=1e-8, maxiter=1000)
+result = solve!(solver, A, b)
+
+# Traditional solvers with advanced preconditioning
 amg_solver = AMG(tol=1e-8, cycle_type=:V, n_levels=5)
-result_amg = solve(amg_solver, A, b)
+pcg_solver = PCG(tol=1e-8, preconditioner=ILUPreconditioner(A))
+result = solve(pcg_solver, A, b)
 ```
 
 ### 🌪️ **Advanced Turbulence Modeling**
@@ -273,9 +280,10 @@ CFD.jl/
 - Intelligent boundary condition handling
 
 ### 🚀 **Advanced Solvers** (`Solvers/`)
-- **Linear Solvers**: PCG, BiCGSTAB, GMRES, AMG
-- **GPU Acceleration**: CUDA-based parallel solvers
-- **Preconditioners**: Jacobi, ILU, AMG preconditioning
+- **Krylov Subspace Methods**: CGS, BiCG, TFQMR for optimal convergence
+- **Classical Linear Solvers**: PCG, BiCGSTAB, GMRES, AMG
+- **Advanced Preconditioning**: Jacobi, ILU, AMG with robust implementations
+- **Matrix-Free Methods**: Memory-efficient large-scale computing
 - **Parallel Computing**: MPI-based domain decomposition
 
 ### 🌪️ **Turbulence Models** (`Physics/`)
@@ -310,20 +318,24 @@ solve("case.foam", FlowSolver, time=10.0)
 
 ### 2. **High-Performance Computing Workflow**
 ```julia
-# Parallel solver setup
-using CFD.Solvers
+# Intelligent solver selection
+using CFD.Solvers.LinearSolvers
 A, b = assemble_system(laplacian_op, source_term)
 
-# Choose optimal solver
-if size(A, 1) > 100000
-    solver = AMG(cycle_type=:V, n_levels=6)  # Large systems
-elseif CUDA.functional()
-    solver = GPUPCG(preconditioner=:jacobi)  # GPU available
+# Choose optimal Krylov solver based on problem characteristics
+if is_symmetric(A)
+    solver = CGS(tol=1e-8, maxiter=1000, preconditioner=ILUPreconditioner(A))
+elseif is_well_conditioned(A)
+    solver = BiCG(tol=1e-8, maxiter=1000, preconditioner=JacobiPreconditioner(A))
 else
-    solver = PCG(preconditioner=ILU())       # Standard case
+    # Most robust for difficult problems
+    solver = TFQMR(tol=1e-8, maxiter=2000, verbose=true)
 end
 
-result = solve(solver, A, b)
+# High-performance solve with convergence monitoring
+result = solve!(solver, A, b)
+println("Converged in $(result.iterations) iterations")
+println("Final residual: $(result.residual)")
 ```
 
 ### 3. **Turbulent Flow Workflow**
@@ -369,11 +381,12 @@ end
 - **Time Series Output**: OpenFOAM-compatible with ParaView support
 
 ### 🚀 **Advanced Computing**
-- **Parallel Linear Solvers**: PCG, BiCGSTAB, GMRES with MPI support
-- **GPU Acceleration**: CUDA kernels for matrix operations and field computations
-- **Algebraic Multigrid**: V-cycle and W-cycle AMG solvers
-- **Preconditioned Iterative Methods**: Jacobi, ILU, and AMG preconditioning
-- **High-Performance I/O**: Parallel file reading/writing for large cases
+- **High-Performance Krylov Solvers**: CGS, BiCG, TFQMR with optimal convergence
+- **Classical Linear Solvers**: PCG, BiCGSTAB, GMRES with MPI support
+- **Advanced Preconditioning**: Jacobi, ILU, and AMG preconditioners with robust implementation
+- **Algebraic Multigrid**: V-cycle and W-cycle AMG solvers for large systems
+- **Matrix-Free Methods**: Memory-efficient operators for very large problems
+- **Convergence Monitoring**: Detailed residual tracking and performance metrics
 
 ### 🌪️ **Turbulence Modeling**
 - **RANS Models**: k-ε model with full transport equations

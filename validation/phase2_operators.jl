@@ -2,6 +2,31 @@
 # Phase 2: Gradient and Divergence Operators
 # ============================================================================
 
+# Helper functions for field creation
+function create_scalar_field(name::Symbol, mesh, data)
+    bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
+    return CFDCore.Field{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+end
+
+function create_vector_field(name::Symbol, mesh, data)
+    bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
+    return CFDCore.Field{SVector{3,Float64}, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+end
+
+# Import scientific_notation function
+using Printf
+using Statistics
+
+function scientific_notation(x)
+    if x == 0.0
+        return "0.0"
+    else
+        exp = floor(Int, log10(abs(x)))
+        coef = x / 10.0^exp
+        return @sprintf("%.3fe%d", coef, exp)
+    end
+end
+
 """
 Test 2.1: Gradient Operator Accuracy
 Test gradient calculation against analytical solutions
@@ -27,8 +52,8 @@ function test_gradient_operator()
         φ_field = create_scalar_field(:phi, mesh, φ_data)
         
         try
-            # Calculate gradient using Unicode operator
-            grad_φ = ∇φ_field
+            # Calculate gradient using FVC operator
+            grad_φ = CFD.Numerics.fvc.grad(φ_field)
             
             # Compare with analytical
             errors_cell = Float64[]
@@ -88,8 +113,8 @@ function test_divergence_operator()
     U_rot = create_vector_field(:U_rot, mesh, U_rot_data)
     
     try
-        # Use convenience function for divergence
-        div_U_rot = divergence(U_rot)
+        # Use FVC divergence operator
+        div_U_rot = CFD.Numerics.fvc.div(U_rot)
         max_div = maximum(abs.(div_U_rot.data))
         test_results["div_free_field"] = max_div < 1e-6  # Relaxed tolerance
         println(" Max divergence: $(scientific_notation(max_div))")
@@ -112,7 +137,7 @@ function test_divergence_operator()
     
     try
         # Use convenience function for divergence  
-        div_U_linear = divergence(U_linear)
+        div_U_linear = CFD.Numerics.fvc.div(U_linear)
         div_errors = abs.(div_U_linear.data .- 3.0)
         max_error = maximum(div_errors)
         test_results["div_linear_field"] = max_error < 1.0  # Relaxed tolerance

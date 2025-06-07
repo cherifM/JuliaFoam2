@@ -2,6 +2,26 @@
 # Phase 4: Time-Dependent Problems
 # ============================================================================
 
+# Import required modules
+using LinearAlgebra
+using Printf
+
+# Helper functions for field creation
+function create_scalar_field(name::Symbol, mesh, data)
+    bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
+    return CFDCore.Field{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+end
+
+function scientific_notation(x)
+    if x == 0.0
+        return "0.0"
+    else
+        exp = floor(Int, log10(abs(x)))
+        coef = x / 10.0^exp
+        return @sprintf("%.3fe%d", coef, exp)
+    end
+end
+
 """
 Test 4.1: Unsteady Diffusion
 Test time integration schemes with analytical solution
@@ -19,18 +39,20 @@ function test_unsteady_diffusion()
     # Analytical: T(x,t) = sin(πx)exp(-απ²t)
     
     n = 40
-    mesh = create_unit_cube_mesh(n, 2, 2)
+    mesh = CFD.Utilities.create_unit_cube_mesh(n, 2, 2)
     α = 0.01
     
     # Initial condition
-    T = ScalarField(:T, mesh, 
-                   [sin(π * c.center[1]) for c in mesh.cells])
-    T.old = copy(T.data)
+    T_data = [sin(π * c.center[1]) for c in mesh.cells]
+    T_bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
     
-    # Boundary conditions
-    for patch in keys(mesh.boundaries)
-        T.boundary_conditions[patch] = DirichletBC((x,y,z,t) -> 0.0)
-    end
+    # Boundary conditions for all mesh patches
+    T_bcs["inlet"] = CFDCore.DirichletBC((x,y,z,t) -> 0.0)
+    T_bcs["outlet"] = CFDCore.DirichletBC((x,y,z,t) -> 0.0)
+    T_bcs["walls"] = CFDCore.DirichletBC((x,y,z,t) -> 0.0)
+    
+    T = CFDCore.Field{Float64, 3, typeof(mesh)}(:T, mesh, T_data, T_bcs, nothing, nothing)
+    T_old = copy(T.data)
     
     # Time stepping
     t_end = 0.1
@@ -45,25 +67,27 @@ function test_unsteady_diffusion()
     t = 0.0
     for step in 1:n_steps
         # Store old solution
-        T.old .= T.data
+        T_old .= T.data
         
         # Assemble system: (T^{n+1} - T^n)/dt = α∇²T^{n+1} (backward Euler)
         # Rearrange: T^{n+1} - dt*α∇²T^{n+1} = T^n
         
         # Time derivative part
         A_time = (1.0/dt) * I(length(T.data))
-        b_time = (1.0/dt) * T.old
+        b_time = (1.0/dt) * T_old
         
         # Diffusion part
-        A_diff, b_diff = Numerics.fvm.laplacian(α, T)
+        diff_matrix = CFD.Numerics.fvm.laplacian(α, T)
+        A_diff = diff_matrix.A
+        b_diff = diff_matrix.b
         
         # Combined system
         A = A_time - A_diff
         b = b_time - b_diff
         
         # Solve
-        solver = Solvers.PCG(tol=1e-10, verbose=false)
-        result = Solvers.solve(solver, A, b)
+        solver = CFD.Solvers.PCG(tol=1e-10, verbose=false)
+        result = CFD.Solvers.solve(solver, A, b)
         T.data .= result.x
         
         t += dt
