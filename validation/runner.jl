@@ -88,8 +88,15 @@ function run_validation_phase(phase_number::Int)
         
     elseif phase_number == 6
         println("\nRunning Phase 6: Navier-Stokes")
-        ns_results, times, u_errors, p_errors = test_taylor_green_vortex()
-        return Dict("navier_stokes" => ns_results)
+        
+        # Run all three Navier-Stokes validation tests
+        tg_results, times, u_errors, p_errors = test_taylor_green_vortex()
+        cavity_results = test_cavity_flow()
+        channel_results = test_channel_flow()
+        
+        # Combine all results
+        combined_results = merge(tg_results, cavity_results, channel_results)
+        return Dict("navier_stokes" => combined_results)
         
     elseif phase_number == 7
         println("\nRunning Phase 7: Parallel Solvers")

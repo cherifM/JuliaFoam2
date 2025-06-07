@@ -4,7 +4,7 @@ module CFD
 # Re-export all submodules
 export CFDCore, Numerics, Physics, Solvers, Utilities
 export AMI, MovingMesh, VortexIdentification, RotorDynamics, DroneMeshGenerator, VTKOutput
-export UnicodeDSL, SmartValidation, InteractiveHelpers
+export UnicodeDSL, SmartValidation, InteractiveHelpers, SolverMonitoring
 
 # Include all submodules
 include("Core/CFDCore.jl")
@@ -30,6 +30,9 @@ include("PostProcessing/VortexIdentification.jl")
 include("Physics/RotorDynamics.jl")
 include("Mesh/DroneMeshGenerator.jl")
 include("IO/VTKOutput.jl")
+
+# Include monitoring system
+include("Monitoring/SolverMonitoring.jl")
 include("IO/TimeStepWriter.jl")
 
 using .CFDCore
@@ -47,6 +50,7 @@ using .MathematicalCFD
 # Default HPC-optimized solver behavior will be handled inline
 using .AMI
 using .MovingMesh
+using .SolverMonitoring
 using .VortexIdentification
 using .RotorDynamics
 using .DroneMeshGenerator
