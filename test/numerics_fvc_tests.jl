@@ -89,11 +89,11 @@ using CFD: gradient, divergence, laplacian
         # Or, if div operates on a cell-centered VectorField:
         div_scheme = GaussDivergence() # Assuming this is a valid scheme type
         try
-            # Test divergence using convenience function
-            div_v_field = divergence(v_field)
+            # Test divergence using div function with scheme
+            div_v_field = CFD.Numerics.fvc.div(v_field, div_scheme)
             @test div_v_field isa ScalarField
             @test length(div_v_field.data) == length(mesh.cells)
-            println("fvc.div test: divergence() function works ✓"); flush(stdout)
+            println("fvc.div test: div() function works ✓"); flush(stdout)
         catch e
             println("Error in fvc.div test: $e"); flush(stdout)
             # Mark as broken rather than failing

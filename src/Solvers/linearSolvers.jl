@@ -379,17 +379,23 @@ function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Not
                 if solver.verbose && j == 1 && outer == 1 println("GMRES Debug: Applying preconditioner $(typeof(solver.preconditioner))") end
                 apply!(w_prec_output, solver.preconditioner, w_prec_input)
                 if solver.verbose && outer == 1 && j <= 3 # Print for first few iterations of first restart
-                    println("  GMRES iter $( (outer-1)*solver.restart + j ): ||V[:,j]|| = $(norm(w_prec_input)), ||M_inv*V[:,j]|| = $(norm(w_prec_output))")
+                    if solver.verbose && outer == 1 && j <= 3
+                        println("  GMRES iter $( (outer-1)*solver.restart + j ): ||V[:,j]|| = $(norm(w_prec_input)), ||M_inv*V[:,j]|| = $(norm(w_prec_output))")
+                    end
                 end
                 w = A * w_prec_output
                 if solver.verbose && outer == 1 && j <= 3
-                    println("  GMRES iter $( (outer-1)*solver.restart + j ): ||A*M_inv*V[:,j]|| = $(norm(w))")
+                    if solver.verbose && outer == 1 && j <= 3
+                        println("  GMRES iter $( (outer-1)*solver.restart + j ): ||A*M_inv*V[:,j]|| = $(norm(w))")
+                    end
                 end
             else
                 w_no_prec = V[:,j]
                 w = A * w_no_prec
                 if solver.verbose && outer == 1 && j <= 3
-                     println("  GMRES iter $( (outer-1)*solver.restart + j ): ||V[:,j]|| = $(norm(w_no_prec)), ||A*V[:,j]|| = $(norm(w)) (no preconditioner)")
+                     if solver.verbose && outer == 1 && j <= 3
+                         println("  GMRES iter $( (outer-1)*solver.restart + j ): ||V[:,j]|| = $(norm(w_no_prec)), ||A*V[:,j]|| = $(norm(w)) (no preconditioner)")
+                     end
                 end
             end
             
@@ -401,7 +407,9 @@ function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Not
                 end
             end
             if solver.verbose && outer == 1 && j <= 3
-                println("  GMRES iter $( (outer-1)*solver.restart + j ): H[1:$j,$j] = $(H[1:j,j]), ||w_ortho|| = $(norm(w))")
+                if solver.verbose && outer == 1 && j <= 3
+                    println("  GMRES iter $( (outer-1)*solver.restart + j ): H[1:$j,$j] = $(H[1:j,j]), ||w_ortho|| = $(norm(w))")
+                end
             end
             
             H[j+1, j] = norm(w)
@@ -447,7 +455,9 @@ function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Not
             push!(residual_history, res_norm)
             
             if solver.verbose && ((outer-1)*solver.restart + j) % 1 == 0 # Print more frequently for debugging
-                println("GMRES iteration $((outer-1)*solver.restart + j): res_norm_givens = $res_norm, s[j+1]=$(s[j+1])")
+                if solver.verbose && ((outer-1)*solver.restart + j) % 10 == 0
+                    println("GMRES iteration $((outer-1)*solver.restart + j): res_norm_givens = $res_norm, s[j+1]=$(s[j+1])")
+                end
             end
             
             if res_norm < solver.tol
@@ -733,7 +743,9 @@ function solve(solver::AMG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothi
         push!(residual_history, res_norm)
         
         if solver.verbose && iter % 10 == 0
-            println("AMG iteration $iter: residual = $res_norm")
+            if solver.verbose && iter % 10 == 0
+                println("AMG iteration $iter: residual = $res_norm")
+            end
         end
         
         if res_norm < solver.tol
@@ -861,7 +873,9 @@ function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0
         push!(residual_history, res_norm)
 
         if solver.verbose
-            println("MatrixFreeAMG iteration $iter: residual = $res_norm")
+            if solver.verbose && iter % 10 == 0
+                println("MatrixFreeAMG iteration $iter: residual = $res_norm")
+            end
         end
 
         if res_norm < solver.tol
@@ -876,7 +890,9 @@ function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0
     end
     final_res_norm = norm(r_vec)
     if solver.verbose
-         println("MatrixFreeAMG: Did not converge in $(solver.maxiter) iterations. Final residual: $final_res_norm")
+         if solver.verbose
+             println("MatrixFreeAMG: Did not converge in $(solver.maxiter) iterations. Final residual: $final_res_norm")
+         end
     end
     return SolverResult(x, false, solver.maxiter, final_res_norm, residual_history)
 end
