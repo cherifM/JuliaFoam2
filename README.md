@@ -3,7 +3,7 @@
 [![Build Status](https://github.com/your-username/CFD.jl/workflows/CI/badge.svg)](https://github.com/your-username/CFD.jl/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**CFD.jl** is a revolutionary Computational Fluid Dynamics framework that bridges **mathematical elegance** with **production CFD**. Write equations exactly like textbooks and get working OpenFOAM-compatible simulations.
+**CFD.jl** is a revolutionary Computational Fluid Dynamics framework that bridges **mathematical elegance** with **production CFD**. Write equations exactly like textbooks and get working OpenFOAM-compatible simulations with advanced parallel computing, turbulence modeling, and GPU acceleration.
 
 ## 🌟 Revolutionary Features
 
@@ -55,37 +55,71 @@ set_bc!(p, :outlet, 0.0)          # Reference pressure
 solve!(PISO(mesh), U, p, time=10.0, dt=0.001)
 ```
 
-### 🧠 **Smart Integration**
-Automatic OpenFOAM case management:
+### 🚀 **Advanced Parallel Computing**
+High-performance computing with modern algorithms:
 
 ```julia
-# Smart solve: equation → solver → OpenFOAM results
-result = smart_solve("case.foam", TurbulentFlow, time=5.0)
+# Parallel linear solvers
+using CFD.Solvers
+solver = PCG(tol=1e-8, preconditioner=ILU())
+result = solve(solver, A, b)  # Automatically parallelized
 
-# Automatic features:
-# ✓ Case detection/creation (0/, constant/, system/)
-# ✓ Mesh generation (blockMesh) or loading
-# ✓ Boundary condition auto-detection
-# ✓ Complete OpenFOAM-compatible output
+# GPU acceleration (if CUDA available)
+gpu_solver = GPUPCG(tol=1e-6, preconditioner=:jacobi)
+result_gpu = solve(gpu_solver, A_gpu, b_gpu)
+
+# Algebraic Multigrid (AMG)
+amg_solver = AMG(tol=1e-8, cycle_type=:V, n_levels=5)
+result_amg = solve(amg_solver, A, b)
 ```
 
-### 🌊 **2D/3D Compatibility** 
-OpenFOAM-style empty boundary conditions for seamless 2D simulation:
+### 🌪️ **Advanced Turbulence Modeling**
+State-of-the-art turbulence models:
 
 ```julia
-# 2D case: Automatically creates empty patches for front/back faces
-mesh_2d = auto_mesh("case_2d", (50, 50, 1))  # nz=1 → 2D with empty patches
-U = 𝐮(:U, mesh_2d)  # ✓ Automatically applies "empty" BCs to front/back
+# k-epsilon turbulence model
+turbulence = KEpsilonModel(C_mu=0.09, C_1=1.44, C_2=1.92)
+nut = compute_turbulent_viscosity(k, epsilon, turbulence)
 
-# 3D case: Uses wall boundaries for all faces  
-mesh_3d = auto_mesh("case_3d", (50, 50, 10))  # nz>1 → 3D with wall patches
-U = 𝐮(:U, mesh_3d)  # ✓ Standard 3D boundary conditions
+# Wall functions for near-wall treatment
+y_plus = compute_y_plus(mesh, U, wall_patches)
+apply_wall_functions!(nut, y_plus, wall_patches)
 
-# Empty boundary condition features:
-# ✓ Automatic detection of 2D cases (nz=1)
-# ✓ Zero gradient in normal direction for empty patches
-# ✓ Z-component constraint for 2D velocity fields
-# ✓ Complete OpenFOAM compatibility
+# Large Eddy Simulation (LES)
+sgs_model = SmagorinskyModel(C_s=0.17)
+nut_sgs = compute_sgs_viscosity(U, sgs_model, mesh)
+```
+
+### 🔄 **Moving Mesh & Rotor Dynamics**
+Advanced mesh capabilities for complex geometries:
+
+```julia
+# Rigid body motion
+translate_mesh!(mesh, SVector(1.0, 0.0, 0.0))
+rotate_mesh!(mesh, π/6, SVector(0,0,1), origin)
+
+# Arbitrary Mesh Interface (AMI)
+ami = ArbitraryMeshInterface(source_patch, target_patch)
+weights = calculate_ami_weights(ami)
+interpolated_field = ami_interpolate(source_field, weights)
+
+# Rotor dynamics with blade element momentum theory
+rotor = Rotor(center, axis, radius=1.0, omega=100.0, num_blades=4)
+thrust, torque = compute_rotor_forces(rotor, flow_field)
+```
+
+### 🎯 **High-Order Numerical Methods**
+Advanced numerical schemes for accuracy:
+
+```julia
+# High-order discretization schemes
+gradient_scheme = QUICK()  # 3rd order
+limiter = VanLeerLimiter()  # TVD limiter
+weno_scheme = WENO5()  # 5th order WENO
+
+# Spectral methods (where applicable)
+using FFTW
+spectral_derivative = fft_derivative(field, mesh)
 ```
 
 ## 🚀 Quick Start
@@ -107,9 +141,15 @@ julia> using CFD
 
 ### Verify Installation
 ```bash
-julia --project=. test_installation.jl
+# Run comprehensive test suite
+julia --project=. test/runtests.jl
+
+# Quick installation verification
+julia --project=. test/unit/test_installation.jl
+
+# Run validation suite
+./validation/run_validation.sh
 ```
-You should see all tests pass with ✅ symbols.
 
 ### First Simulation (3 minutes)
 ```julia
@@ -148,7 +188,10 @@ CFD.jl/
 │   │   └── RotorDynamics.jl    # Rotor/turbomachinery
 │   ├── Solvers/                # CFD solvers
 │   │   ├── Solvers.jl          # Core solvers
+│   │   ├── linearSolvers.jl    # Linear algebra solvers
 │   │   ├── parallelSolvers.jl  # Parallel algorithms
+│   │   ├── gpuSolvers.jl       # GPU-accelerated solvers
+│   │   ├── hpcExamples.jl      # HPC demonstrations
 │   │   └── incompressibleSolvers.jl # Flow solvers
 │   ├── Mesh/                   # Mesh handling
 │   │   ├── AMI.jl              # Arbitrary Mesh Interface
@@ -156,33 +199,60 @@ CFD.jl/
 │   │   └── DroneMeshGenerator.jl # Specialized meshes
 │   ├── IO/                     # Input/Output
 │   │   ├── VTKOutput.jl        # VTK export
-│   │   └── TimeStepWriter.jl   # OpenFOAM time series
+│   │   ├── TimeStepWriter.jl   # OpenFOAM time series
+│   │   └── parallelIO.jl       # Parallel I/O
 │   ├── PostProcessing/         # Analysis tools
 │   │   └── VortexIdentification.jl # Flow analysis
 │   └── Utilities/              # Helper functions
 │       ├── Utilities.jl        # General utilities
 │       └── BlockMesh.jl        # Mesh generation
-├── examples/                    # Working examples
-│   ├── complete_minimal_example.jl     # Ultra-minimal demo
-│   ├── ultra_minimal_example.jl        # Basic workflow
-│   ├── working_examples.jl             # Comprehensive tests
-│   ├── drone_rotor_simulation.jl       # Advanced example
-│   └── enhanced_unicode_demo.jl        # DSL demonstration
+├── test/                       # Comprehensive test suite
+│   ├── runtests.jl             # Main test runner
+│   ├── unit/                   # Unit tests
+│   │   ├── test_core_module.jl
+│   │   ├── test_physics_module.jl
+│   │   ├── test_numerics_module.jl
+│   │   ├── test_utilities_module.jl
+│   │   └── test_installation.jl
+│   ├── integration/            # Integration tests
+│   │   ├── operators/          # Operator tests
+│   │   ├── solvers/           # Solver tests
+│   │   ├── validation/        # Validation tests
+│   │   └── agentic/           # AI-assisted workflow tests
+│   ├── fixtures/              # Test data and meshes
+│   └── of/                    # OpenFOAM compatibility tests
+├── validation/                 # Comprehensive validation suite
+│   ├── ValidationWorkflow.jl   # Main validation framework
+│   ├── runner.jl              # Validation runner
+│   ├── run_validation.sh      # Convenient script
+│   ├── phase2_operators.jl    # Operator validation
+│   ├── phase3_laplacian.jl    # Diffusion validation
+│   ├── phase4_time_dependent.jl # Time integration
+│   ├── phase5_convection_diffusion.jl # Transport
+│   ├── phase6_navier_stokes.jl # Flow validation
+│   ├── phase7_parallel_solvers.jl # Parallel/GPU tests
+│   ├── phase8_turbulence_models.jl # Turbulence validation
+│   ├── phase9_moving_mesh.jl  # Moving mesh tests
+│   └── phase10_advanced_numerics.jl # High-order methods
+├── examples/                   # Working examples
+│   ├── complete_minimal_example.jl # Ultra-minimal demo
+│   ├── ultra_minimal_example.jl    # Basic workflow
+│   ├── working_examples.jl         # Comprehensive tests
+│   ├── drone_rotor_simulation.jl   # Advanced example
+│   ├── gpu_acceleration_demo.jl    # GPU computing
+│   ├── resilient_cfd_workflow.jl   # Error handling
+│   └── enhanced_unicode_demo.jl    # DSL demonstration
 ├── docs/                       # Documentation
 │   ├── examples/               # Advanced examples
-│   │   ├── final_mathematical_demo.jl  # Complete workflow
-│   │   ├── mathematical_equation_workflow.jl # DSL examples
-│   │   ├── mesh_setup_example.jl       # Mesh control
-│   │   └── simple_mesh_example.jl      # Basic mesh
 │   ├── guides/                 # User guides
 │   │   ├── drones/             # Drone simulation guide
 │   │   └── enhancements_ideas/ # Enhancement documentation
-│   └── validation/             # Validation studies
-├── test/                       # Test suite
-│   ├── runtests.jl             # Main test runner
-│   ├── test_*.jl               # Component tests
-│   └── of/                     # OpenFOAM compatibility tests
-└── test_installation.jl        # Installation verification
+│   └── validation/             # Validation documentation
+└── agentic-tool/              # AI-assisted CFD development
+    ├── CFD_LLM.jl             # Main AI interface
+    ├── src/                   # AI agent components
+    ├── knowledge/             # CFD knowledge base
+    └── examples/              # AI workflow examples
 ```
 
 ## 🔧 Core Modules
@@ -202,15 +272,23 @@ CFD.jl/
 - Smart mesh loading/generation
 - Intelligent boundary condition handling
 
-### 🔍 **Smart Validation** (`SmartValidation.jl`)
-- Intelligent error detection and helpful suggestions
-- Automatic boundary condition validation
-- Context-aware error messages
+### 🚀 **Advanced Solvers** (`Solvers/`)
+- **Linear Solvers**: PCG, BiCGSTAB, GMRES, AMG
+- **GPU Acceleration**: CUDA-based parallel solvers
+- **Preconditioners**: Jacobi, ILU, AMG preconditioning
+- **Parallel Computing**: MPI-based domain decomposition
 
-### 🛠️ **Interactive Helpers** (`InteractiveHelpers.jl`)
-- Mesh analysis and quality assessment
-- Boundary condition template generation
-- Case setup assistance
+### 🌪️ **Turbulence Models** (`Physics/`)
+- **RANS Models**: k-ε, k-ω SST (in development)
+- **Wall Functions**: Law-of-the-wall implementation
+- **LES Models**: Smagorinsky subgrid-scale model
+- **Turbulent Viscosity**: Advanced eddy viscosity models
+
+### 🔄 **Moving Mesh** (`Mesh/`)
+- **Rigid Body Motion**: Translation and rotation
+- **AMI Interfaces**: Arbitrary mesh interfaces for sliding meshes
+- **Mesh Deformation**: Laplacian smoothing and morphing
+- **Rotor Dynamics**: Blade element momentum theory
 
 ## 🎯 Usage Workflows
 
@@ -230,43 +308,58 @@ end
 solve("case.foam", FlowSolver, time=10.0)
 ```
 
-### 2. **Ultra-Minimal Workflow**
+### 2. **High-Performance Computing Workflow**
 ```julia
-# Complete CFD in minimal lines
-mesh = read_mesh(auto_mesh("case", (50, 50, 1)))
-U, p = 𝐮(:U, mesh), φ(:p, mesh)
-set_bc!(U, :inlet, (1, 0, 0)); set_bc!(p, :outlet, 0.0)
-solve!(PISO(mesh), U, p, time=5.0)
+# Parallel solver setup
+using CFD.Solvers
+A, b = assemble_system(laplacian_op, source_term)
+
+# Choose optimal solver
+if size(A, 1) > 100000
+    solver = AMG(cycle_type=:V, n_levels=6)  # Large systems
+elseif CUDA.functional()
+    solver = GPUPCG(preconditioner=:jacobi)  # GPU available
+else
+    solver = PCG(preconditioner=ILU())       # Standard case
+end
+
+result = solve(solver, A, b)
 ```
 
-### 3. **Smart Integration Workflow**
+### 3. **Turbulent Flow Workflow**
 ```julia
-# Automatic case management
-result = smart_solve("case.foam", FlowSolver, time=10.0)
-# ✓ Auto-detects existing cases or creates new ones
-# ✓ Smart mesh loading with blockMesh fallback
-# ✓ Intelligent boundary condition management
+# Complete turbulent flow simulation
+@physics TurbulentFlow begin
+    @equation momentum (∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ∇⋅((ν+νₜ)∇𝐮))
+    @equation tke (∂k/∂t + ∇⋅(𝐮k) = ∇⋅((ν+νₜ/σₖ)∇k) + 𝒫ₖ - ε)
+    @equation dissipation (∂ε/∂t + ∇⋅(𝐮ε) = ∇⋅((ν+νₜ/σₑ)∇ε) + C₁ₑ(ε/k)𝒫ₖ - C₂ₑε²/k)
+end
+
+# Automatic turbulence model application
+turbulence = KEpsilonModel()
+solve("turbulent_case.foam", TurbulentFlow, turbulence=turbulence, time=100.0)
 ```
 
-## 🔧 Domain Resolution Control
-
-Set mesh resolution at multiple levels:
-
+### 4. **Moving Mesh Workflow**
 ```julia
-# Method 1: Direct mesh creation
-auto_mesh("case", (100, 50, 1))  # 100×50×1 = 5,000 cells
+# Rotor simulation with moving mesh
+rotor = Rotor(center=origin, axis=z_axis, radius=1.0, omega=1000.0)
 
-# Method 2: Smart solve with resolution
-smart_solve("case.foam", Solver, time=1.0, 
-           mesh_params=(nx=50, ny=50, nz=1))
+# Set up AMI for rotor-stator interface
+ami = setup_ami_interface(rotor_patch, stator_patch)
 
-# Method 3: blockMeshDict integration
-# Place blockMeshDict in system/ - automatically detected
+# Time loop with mesh motion
+for t in time_steps
+    rotate_mesh!(rotor_zone, ω*dt, rotor.axis, rotor.center)
+    update_ami_weights!(ami, rotor_zone, stator_zone)
+    solve_flow_step!(U, p, dt)
+    apply_rotor_forces!(rotor, U, p)
+end
 ```
 
 ## 📊 Features & Capabilities
 
-### ✅ **Production-Ready**
+### ✅ **Production-Ready Core**
 - **Complete Mathematical DSL**: Unicode operators with real implementations
 - **OpenFOAM Compatibility**: Full mesh reading and case import/export
 - **Real Solvers**: PISO, PIMPLE, SIMPLE algorithms with iterative coupling
@@ -275,50 +368,68 @@ smart_solve("case.foam", Solver, time=1.0,
 - **Boundary Condition System**: Intelligent detection and validation
 - **Time Series Output**: OpenFOAM-compatible with ParaView support
 
-### 🚧 **Advanced Features**
-- **Parallel Computing**: MPI domain decomposition (when available)
-- **GPU Acceleration**: CUDA kernels for field operations (when available)
-- **Turbulence Modeling**: k-ε, k-ω models with wall functions
-- **Heat Transfer**: Thermal diffusion with buoyancy effects
-- **Moving Mesh**: Rotor dynamics and arbitrary mesh interfaces
+### 🚀 **Advanced Computing**
+- **Parallel Linear Solvers**: PCG, BiCGSTAB, GMRES with MPI support
+- **GPU Acceleration**: CUDA kernels for matrix operations and field computations
+- **Algebraic Multigrid**: V-cycle and W-cycle AMG solvers
+- **Preconditioned Iterative Methods**: Jacobi, ILU, and AMG preconditioning
+- **High-Performance I/O**: Parallel file reading/writing for large cases
 
-## 📚 Examples & Documentation
+### 🌪️ **Turbulence Modeling**
+- **RANS Models**: k-ε model with full transport equations
+- **Wall Functions**: Standard and enhanced wall function treatment
+- **LES Capabilities**: Smagorinsky subgrid-scale model
+- **Turbulent Heat Transfer**: Thermal turbulence modeling
+- **Advanced k-ω SST**: Under development for complex flows
 
-### Quick Examples
-- [`examples/complete_minimal_example.jl`](examples/complete_minimal_example.jl) - Complete ultra-minimal workflow
-- [`examples/working_examples.jl`](examples/working_examples.jl) - Comprehensive feature demonstration
-- [`test_installation.jl`](test_installation.jl) - Installation verification
+### 🔄 **Moving Mesh & Advanced Capabilities**
+- **Rigid Body Motion**: Translation, rotation, and combined motions
+- **Arbitrary Mesh Interface (AMI)**: Conservative interpolation for sliding meshes
+- **Mesh Deformation**: Laplacian smoothing and advanced morphing
+- **Rotor Dynamics**: Blade element momentum theory and actuator disk models
+- **Immersed Boundary Methods**: Under development for complex geometries
 
-### Advanced Examples
-- [`docs/examples/final_mathematical_demo.jl`](docs/examples/final_mathematical_demo.jl) - Complete mathematical workflow
-- [`docs/examples/mesh_setup_example.jl`](docs/examples/mesh_setup_example.jl) - Domain resolution control
-- [`examples/drone_rotor_simulation.jl`](examples/drone_rotor_simulation.jl) - Complex rotor dynamics
-
-### Documentation
-- [`docs/guides/drones/`](docs/guides/drones/) - Drone simulation guides
-- [`docs/validation/`](docs/validation/) - Validation studies and benchmarks
-- [`docs/guides/enhancements_ideas/`](docs/guides/enhancements_ideas/) - Enhancement documentation
+### 🎯 **High-Order Numerics**
+- **Advanced Schemes**: QUICK (3rd order), MUSCL reconstruction
+- **Flux Limiters**: MinMod, Van Leer, Superbee, Monotonized Central
+- **WENO Methods**: 5th order WENO reconstruction for shock capturing
+- **Spectral Methods**: FFT-based differentiation with dealiasing
 
 ## 🧪 Testing & Validation
 
-### Run Tests
+### Comprehensive Test Suite
 ```bash
-# Complete test suite
+# Run all tests
 julia --project=. test/runtests.jl
 
-# Installation verification
-julia --project=. test_installation.jl
+# Run specific test categories
+julia --project=. -e 'include("test/unit/test_core_module.jl")'
+julia --project=. -e 'include("test/integration/solvers/test_linear_solvers.jl")'
 
-# Specific component tests
-julia --project=. test/test_core_module.jl
-julia --project=. test/test_numerics_module.jl
+# Test with special features
+CFD_TEST_PARALLEL=true julia --project=. test/runtests.jl
+CFD_TEST_GPU=true julia --project=. test/runtests.jl
 ```
 
-### Validation Studies
-- **Lid-driven cavity**: Benchmark flow validation (`docs/validation/`)
-- **Turbulent channel**: k-ε model verification
-- **Heat transfer**: Thermal diffusion accuracy
-- **OpenFOAM compatibility**: Mesh and field format verification
+### Validation Suite (10 Phases)
+```bash
+# Run comprehensive validation
+./validation/run_validation.sh
+
+# Run specific validation phase
+./validation/run_validation.sh --phase 7  # Parallel solvers
+./validation/run_validation.sh --phase 8  # Turbulence models
+
+# Run with advanced features
+./validation/run_validation.sh --parallel --gpu --verbose
+```
+
+### Validation Coverage
+- **Phase 1-6**: Core CFD validation (operators, diffusion, Navier-Stokes)
+- **Phase 7**: Parallel and GPU solver validation
+- **Phase 8**: Turbulence model physics validation
+- **Phase 9**: Moving mesh and AMI validation
+- **Phase 10**: Advanced numerical methods validation
 
 ## 🎉 Revolutionary Benefits
 
@@ -332,21 +443,29 @@ julia --project=. test/test_numerics_module.jl
 - Unicode notation: `∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮`
 - No translation errors between math and code
 
-### **Production Ready**
-- Complete OpenFOAM compatibility
-- Real solver implementations (PISO/PIMPLE)
-- Automatic mesh and case management
-- Full validation suite
+### **High Performance**
+- GPU acceleration with CUDA
+- Parallel computing with MPI
+- Advanced linear solvers (AMG, preconditioned methods)
+- Efficient sparse matrix operations
+
+### **Advanced Physics**
+- Complete turbulence modeling suite
+- Moving mesh capabilities
+- High-order numerical methods
+- Comprehensive validation framework
 
 ## 🏆 Framework Achievements
 
 **CFD.jl represents a paradigm shift in computational fluid dynamics:**
 
 - **First** CFD framework with mathematical equation syntax
+- **First** with comprehensive parallel/GPU acceleration in Julia
 - **First** with intelligent error handling and validation  
 - **First** with ultra-minimal interface (10-line complete CFD)
-- **Most concise** CFD code while maintaining full functionality
+- **Most comprehensive** turbulence modeling suite in Julia
 - **Complete** OpenFOAM integration and compatibility
+- **Advanced** moving mesh and AMI capabilities
 
 ## 🤝 Contributing
 
@@ -354,10 +473,27 @@ The framework architecture makes extension straightforward:
 
 - **Add new operators**: Define mathematical functions with Unicode notation
 - **Extend physics**: Create new `@physics` modules with equation blocks
-- **Improve validation**: Add smart error detection and suggestions
+- **Improve solvers**: Enhance parallel algorithms and GPU kernels
+- **Add turbulence models**: Implement new RANS/LES models
 - **Optimize performance**: Enhance solver implementations
 
 See [`docs/guides/enhancements_ideas/`](docs/guides/enhancements_ideas/) for enhancement ideas.
+
+## 📚 Documentation & Examples
+
+### Quick Start Examples
+- [`examples/complete_minimal_example.jl`](examples/complete_minimal_example.jl) - Ultra-minimal workflow
+- [`examples/gpu_acceleration_demo.jl`](examples/gpu_acceleration_demo.jl) - GPU computing demo
+- [`examples/resilient_cfd_workflow.jl`](examples/resilient_cfd_workflow.jl) - Error handling
+
+### Advanced Examples
+- [`docs/examples/final_mathematical_demo.jl`](docs/examples/final_mathematical_demo.jl) - Mathematical workflow
+- [`examples/drone_rotor_simulation.jl`](examples/drone_rotor_simulation.jl) - Moving mesh simulation
+- [`validation/`](validation/) - Comprehensive validation suite
+
+### AI-Assisted Development
+- [`agentic-tool/`](agentic-tool/) - AI-powered CFD development assistant
+- [`agentic-tool/examples/demo_usage.jl`](agentic-tool/examples/demo_usage.jl) - AI workflow demo
 
 ## 📄 License
 
@@ -365,7 +501,7 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 ## 🎯 Vision Statement
 
-*"CFD.jl makes computational fluid dynamics as elegant as the mathematics that describes it."*
+*"CFD.jl makes computational fluid dynamics as elegant as the mathematics that describes it, while delivering the performance and capabilities needed for modern engineering."*
 
 **Where equations meet elegance. Where performance meets simplicity. Where CFD meets the future.**
 

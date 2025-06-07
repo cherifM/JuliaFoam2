@@ -17,6 +17,10 @@ include("phase3_laplacian.jl")
 include("phase4_time_dependent.jl")
 include("phase5_convection_diffusion.jl")
 include("phase6_navier_stokes.jl")
+include("phase7_parallel_solvers.jl")
+include("phase8_turbulence_models.jl")
+include("phase9_moving_mesh.jl")
+include("phase10_advanced_numerics.jl")
 
 # Phase 1: Basic Mesh and Field Operations
 function test_mesh_construction()
@@ -87,8 +91,41 @@ function run_validation_phase(phase_number::Int)
         ns_results, times, u_errors, p_errors = test_taylor_green_vortex()
         return Dict("navier_stokes" => ns_results)
         
+    elseif phase_number == 7
+        println("\nRunning Phase 7: Parallel Solvers")
+        parallel_results = test_parallel_solvers()
+        gpu_results = test_gpu_solvers()
+        return Dict("parallel" => parallel_results, "gpu" => gpu_results)
+        
+    elseif phase_number == 8
+        println("\nRunning Phase 8: Turbulence Models")
+        k_eps_results = test_k_epsilon_model()
+        k_omega_results = test_k_omega_sst_model()
+        wall_results = test_wall_functions()
+        les_results = test_les_models()
+        return Dict("k_epsilon" => k_eps_results, "k_omega_sst" => k_omega_results,
+                   "wall_functions" => wall_results, "les" => les_results)
+        
+    elseif phase_number == 9
+        println("\nRunning Phase 9: Moving Mesh and AMI")
+        rigid_body_results = test_rigid_body_motion()
+        ami_results = test_ami_interface()
+        rotor_results = test_rotor_dynamics()
+        deformation_results = test_mesh_deformation()
+        return Dict("rigid_body" => rigid_body_results, "ami" => ami_results,
+                   "rotor" => rotor_results, "deformation" => deformation_results)
+        
+    elseif phase_number == 10
+        println("\nRunning Phase 10: Advanced Numerics")
+        high_order_results = test_high_order_schemes()
+        limiter_results = test_flux_limiters()
+        weno_results = test_weno_schemes()
+        spectral_results = test_spectral_methods()
+        return Dict("high_order" => high_order_results, "limiters" => limiter_results,
+                   "weno" => weno_results, "spectral" => spectral_results)
+        
     else
-        error("Invalid phase number. Must be between 1 and 6.")
+        error("Invalid phase number. Must be between 1 and 10.")
     end
 end
 
@@ -99,7 +136,7 @@ function run_all_phases()
     results = Dict{Int, Dict}()
     
     # Run all phases
-    for phase in 1:6
+    for phase in 1:10
         try
             println("\n" * "="^80)
             println("RUNNING VALIDATION PHASE $phase")

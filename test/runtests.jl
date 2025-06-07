@@ -1,63 +1,98 @@
 using Test
 using CFD
 
-# Main test runner for CFD.jl
+# Load test configuration
+include("test_config.jl")
+
+# Main test runner for CFD.jl with organized structure
 @testset "CFD.jl Test Suite" begin
     
-    @testset "Core Module Tests" begin
-        println("Running Core module tests...")
-        include("test_core_module.jl")
-    end
-    
-    @testset "Numerics Module Tests" begin
-        println("Running Numerics module tests...")
-        include("test_numerics_module.jl")
+    # Unit Tests
+    @testset "Unit Tests" begin
+        @testset "Core Module" begin
+            include("unit/test_core_module.jl")
+        end
         
-        println("Running existing FVC tests...")
-        try
-            include("numerics_fvc_tests.jl")  # Existing test file
-        catch e
-            println("Warning: numerics_fvc_tests.jl failed: ", e)
+        @testset "Physics Module" begin
+            include("unit/test_physics_module.jl")
+        end
+        
+        @testset "Numerics Module" begin
+            include("unit/test_numerics_module.jl")
+        end
+        
+        @testset "Utilities Module" begin
+            include("unit/test_utilities_module.jl")
+        end
+        
+        @testset "Installation Tests" begin
+            include("unit/test_installation.jl")
+        end
+        
+        @testset "Missing Functions Tests" begin
+            include("unit/test_missing_functions.jl")
         end
     end
     
-    @testset "Physics Module Tests" begin
-        println("Running Physics module tests...")
-        include("test_physics_module.jl")
-    end
-    
-    @testset "Utilities Module Tests" begin
-        println("Running Utilities module tests...")
-        include("test_utilities_module.jl")
-    end
-    
-    @testset "Solver Tests" begin
-        println("Running Solver tests...")
-        try
-            include("test_linear_solvers.jl")  # Existing test file
-        catch e
-            println("Warning: test_linear_solvers.jl failed: ", e)
-        end
-    end
-    
+    # Integration Tests
     @testset "Integration Tests" begin
-        println("Running Integration tests...")
-        include("test_integration.jl")
+        @testset "Basic Integration" begin
+            include("integration/test_integration.jl")
+        end
+        
+        @testset "OpenFOAM Compatibility" begin
+            include("integration/test_openfoam_compatibility.jl")
+        end
+        
+        @testset "Operators" begin
+            include("integration/operators/numerics_fvc_tests.jl")
+            include("integration/operators/test_fvc_operators.jl")
+        end
+        
+        @testset "Solvers" begin
+            include("integration/solvers/test_linear_solvers.jl")
+            
+            if TEST_PARALLEL
+                include("integration/solvers/test_parallel_solvers.jl")
+                include("integration/solvers/test_parallel_solvers_simple.jl")
+            else
+                @info "Skipping parallel solver tests (set CFD_TEST_PARALLEL=true to enable)"
+            end
+        end
+        
+        @testset "Validation" begin
+            include("integration/validation/test_validation_phase2.jl")
+        end
+        
+        @testset "Agentic Tool" begin
+            include("integration/agentic/test_methods.jl")
+            include("integration/agentic/test_real.jl")
+            include("integration/agentic/test_simple.jl")
+        end
     end
     
-    @testset "OpenFOAM Compatibility Tests" begin
-        println("Running OpenFOAM compatibility tests...")
-        include("test_openfoam_compatibility.jl")
-    end
-    
-    @testset "Basic Package Loading" begin
-        @test isa(CFD, Module)
-        @test isa(CFD.CFDCore, Module)
-        @test isa(CFD.Numerics, Module)
-        @test isa(CFD.Physics, Module)
-        @test isa(CFD.Solvers, Module)
-        @test isa(CFD.Utilities, Module)
+    # Validation Tests (comprehensive physics validation)
+    @testset "Validation Suite" begin
+        @info "Running comprehensive validation tests..."
+        
+        # Include validation framework
+        include("../validation/ValidationWorkflow.jl")
+        using .ValidationWorkflow
+        
+        # Run basic validation phases (skip slow/advanced ones in regular testing)
+        @testset "Basic Validation" begin
+            @test_nowarn run_phase(1)  # Basic mesh and field operations
+            @test_nowarn run_phase(2)  # Gradient and divergence operators
+        end
+        
+        if get(ENV, "CFD_FULL_VALIDATION", "false") == "true"
+            @testset "Full Validation" begin
+                @test_nowarn run_all_tests()
+            end
+        end
     end
 end
 
-println("All CFD.jl tests completed successfully!")
+println("\n" * "="^60)
+println("All CFD.jl tests completed!")
+println("="^60)
