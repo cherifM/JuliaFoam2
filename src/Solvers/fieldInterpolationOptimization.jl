@@ -6,6 +6,33 @@ module FieldInterpolationOptimization
 using LinearAlgebra
 using StaticArrays
 using Base.Threads
+using ...CFDCore
+
+# Import mesh helper functions from OptimizedMatrixAssembly if available
+const get_cell_neighbors = try
+    using ..OptimizedMatrixAssembly
+    OptimizedMatrixAssembly.get_cell_neighbors
+catch
+    # Fallback implementation
+    function(mesh, cell_id)
+        if hasfield(typeof(mesh), :cell_to_cell)
+            return mesh.cell_to_cell[cell_id]
+        else
+            # Extract through faces
+            cell = mesh.cells[cell_id]
+            neighbors = Int[]
+            for face_id in cell.faces
+                face = mesh.faces[face_id]
+                if face.owner == cell_id && face.neighbor > 0
+                    push!(neighbors, face.neighbor)
+                elseif face.neighbor == cell_id && face.owner > 0
+                    push!(neighbors, face.owner)
+                end
+            end
+            return unique(neighbors)
+        end
+    end
+end
 
 # Optional vectorization support
 const HAS_LOOPVECTORIZATION = try
@@ -427,7 +454,7 @@ function compute_gradients_vectorized!(grad_comp::CacheOptimizedGradient{T, N},
                     neighbor_value = field_values[neighbor]
                     
                     # Face vector contribution (simplified)
-                    face_vector = get_face_vector(cell_id, neighbor)  # Returns SVector{N, T}
+                    face_vector = get_face_vector(mesh, cell_id, neighbor)  # Returns SVector{N, T}
                     contribution = weight * (neighbor_value - cell_value) * face_vector
                     
                     grad = grad + contribution
@@ -453,11 +480,12 @@ function compute_cache_friendly_ordering(mesh)
     face_centers = [get_face_center(mesh, face_id) for face_id in 1:n_faces]
     
     # Sort by spatial location (Z-order curve approximation)
-    ordering = sortperm(face_centers) do center
-        # Simple Z-order key
+    morton_keys = [begin
         x, y, z = center[1], center[2], length(center) > 2 ? center[3] : 0.0
         morton_encode(x, y, z)
-    end
+    end for center in face_centers]
+    
+    ordering = sortperm(morton_keys)
     
     return ordering
 end
@@ -471,9 +499,9 @@ function optimize_cell_ordering_for_gradients(mesh)
     # Sort cells by spatial location for cache locality
     cell_centers = [get_cell_center(mesh, cell_id) for cell_id in 1:n_cells]
     
-    ordering = sortperm(cell_centers) do center
-        morton_encode(center[1], center[2], length(center) > 2 ? center[3] : 0.0)
-    end
+    morton_keys = [morton_encode(center[1], center[2], length(center) > 2 ? center[3] : 0.0) 
+                   for center in cell_centers]
+    ordering = sortperm(morton_keys)
     
     return ordering
 end
@@ -504,7 +532,7 @@ end
 """
 Identify vectorizable cell ranges for gradient computation.
 """
-function identify_vectorizable_cell_ranges(n_cells::Int)
+function identify_vectorizable_cell_ranges(n_cells::Integer)
     chunk_size = max(32, n_cells ÷ (4 * Threads.nthreads()))  # Adaptive chunk size
     
     ranges = UnitRange{Int}[]
@@ -524,9 +552,9 @@ Simple Morton encoding for spatial ordering.
 """
 function morton_encode(x::Float64, y::Float64, z::Float64)
     # Normalize coordinates to [0, 1023] range
-    ix = UInt32(clamp(x * 1023, 0, 1023))
-    iy = UInt32(clamp(y * 1023, 0, 1023))
-    iz = UInt32(clamp(z * 1023, 0, 1023))
+    ix = UInt32(round(clamp(x * 1023, 0, 1023)))
+    iy = UInt32(round(clamp(y * 1023, 0, 1023)))
+    iz = UInt32(round(clamp(z * 1023, 0, 1023)))
     
     # Interleave bits
     result = UInt64(0)
@@ -547,32 +575,146 @@ end
 # Mesh Interface Functions (Placeholders)
 # ============================================================================
 
-function face_distance_to_owner(mesh, face_id::Int)
-    return 0.5  # Placeholder
+function face_distance_to_owner(mesh, face_id::Integer)
+    if hasfield(typeof(mesh), :faces) && hasfield(typeof(mesh), :cells)
+        face = mesh.faces[face_id]
+        owner_center = mesh.cells[face.owner].center
+        face_center = face.center
+        return norm(face_center - owner_center)
+    else
+        # For structured mesh, assume uniform spacing
+        if hasfield(typeof(mesh), :spacing)
+            return minimum(mesh.spacing) / 2
+        else
+            return 0.5  # Default half-cell distance
+        end
+    end
 end
 
-function face_distance_to_neighbor(mesh, face_id::Int)
-    return 0.5  # Placeholder
+function face_distance_to_neighbor(mesh, face_id::Integer)
+    if hasfield(typeof(mesh), :faces) && hasfield(typeof(mesh), :cells)
+        face = mesh.faces[face_id]
+        if face.neighbor > 0
+            neighbor_center = mesh.cells[face.neighbor].center
+            face_center = face.center
+            return norm(face_center - neighbor_center)
+        else
+            # Boundary face - return same as owner distance
+            return face_distance_to_owner(mesh, face_id)
+        end
+    else
+        # For structured mesh, assume uniform spacing
+        if hasfield(typeof(mesh), :spacing)
+            return minimum(mesh.spacing) / 2
+        else
+            return 0.5  # Default half-cell distance
+        end
+    end
 end
 
-function get_cell_volume(mesh, cell_id::Int)
-    return 1.0  # Placeholder
+function get_cell_volume(mesh, cell_id::Integer)
+    if hasfield(typeof(mesh), :cells)
+        return mesh.cells[cell_id].volume
+    else
+        # For structured mesh, compute from spacing
+        if hasfield(typeof(mesh), :spacing)
+            return prod(mesh.spacing)
+        else
+            return 1.0  # Default unit volume
+        end
+    end
 end
 
-function get_face_area_between_cells(mesh, cell_id1::Int, cell_id2::Int)
-    return 1.0  # Placeholder
+function get_face_area_between_cells(mesh, cell_id1::Integer, cell_id2::Integer)
+    # Find the face between two cells
+    if hasfield(typeof(mesh), :cells) && hasfield(typeof(mesh), :faces)
+        cell1 = mesh.cells[cell_id1]
+        
+        # Search for common face
+        for face_id in cell1.faces
+            face = mesh.faces[face_id]
+            if (face.owner == cell_id1 && face.neighbor == cell_id2) ||
+               (face.owner == cell_id2 && face.neighbor == cell_id1)
+                return face.area
+            end
+        end
+        
+        # No face found
+        return 0.0
+    else
+        # For structured mesh
+        if hasfield(typeof(mesh), :spacing)
+            return prod(mesh.spacing) / minimum(mesh.spacing)
+        else
+            return 1.0  # Default unit area
+        end
+    end
 end
 
-function get_face_center(mesh, face_id::Int)
-    return SVector(0.0, 0.0, 0.0)  # Placeholder
+function get_face_center(mesh, face_id::Integer)
+    if hasfield(typeof(mesh), :faces)
+        return mesh.faces[face_id].center
+    else
+        # For structured mesh, compute based on face location
+        # Default to origin - real implementation would compute from grid
+        return SVector(0.0, 0.0, 0.0)
+    end
 end
 
-function get_cell_center(mesh, cell_id::Int)
-    return SVector(0.0, 0.0, 0.0)  # Placeholder
+function get_cell_center(mesh, cell_id::Integer)
+    if hasfield(typeof(mesh), :cells)
+        return mesh.cells[cell_id].center
+    else
+        # For structured mesh, compute based on cell indices
+        if hasfield(typeof(mesh), :spacing) && hasfield(typeof(mesh), :origin)
+            nx = mesh.nx
+            ny = hasfield(typeof(mesh), :ny) ? mesh.ny : 1
+            
+            # Convert to i,j,k indices
+            k = div(cell_id - 1, nx * ny)
+            j = div((cell_id - 1) % (nx * ny), nx)
+            i = (cell_id - 1) % nx
+            
+            # Compute center position
+            x = mesh.origin[1] + (i + 0.5) * mesh.spacing[1]
+            y = mesh.origin[2] + (j + 0.5) * (length(mesh.spacing) > 1 ? mesh.spacing[2] : mesh.spacing[1])
+            z = mesh.origin[3] + (k + 0.5) * (length(mesh.spacing) > 2 ? mesh.spacing[3] : mesh.spacing[1])
+            
+            return SVector(x, y, z)
+        else
+            # Default to origin
+            return SVector(0.0, 0.0, 0.0)
+        end
+    end
 end
 
-function get_face_vector(cell_id1::Int, cell_id2::Int)
-    return SVector(1.0, 0.0, 0.0)  # Placeholder
+function get_face_vector(mesh, cell_id1::Int, cell_id2::Integer)
+    # Get face normal vector pointing from cell1 to cell2
+    if hasfield(typeof(mesh), :cells) && hasfield(typeof(mesh), :faces)
+        cell1 = mesh.cells[cell_id1]
+        
+        # Find common face
+        for face_id in cell1.faces
+            face = mesh.faces[face_id]
+            if face.owner == cell_id1 && face.neighbor == cell_id2
+                return face.normal  # Normal points from owner to neighbor
+            elseif face.owner == cell_id2 && face.neighbor == cell_id1
+                return -face.normal  # Reverse normal
+            end
+        end
+        
+        # Fallback: compute from cell centers
+        center1 = get_cell_center(mesh, cell_id1)
+        center2 = get_cell_center(mesh, cell_id2)
+        vec = center2 - center1
+        return normalize(vec)
+    else
+        # For structured mesh, determine based on relative position
+        center1 = get_cell_center(mesh, cell_id1)
+        center2 = get_cell_center(mesh, cell_id2)
+        vec = center2 - center1
+        return normalize(vec)
+    end
 end
 
 # ============================================================================

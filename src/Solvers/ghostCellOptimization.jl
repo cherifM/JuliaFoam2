@@ -54,7 +54,7 @@ function build_communication_graph(mesh, partition_info; base_tag=1000)
     send_indices = Dict{Int, Vector{Int}}()
     recv_indices = Dict{Int, Vector{Int}}()
     
-    if HAS_MPI
+    if HAS_MPI && MPI.Initialized()
         comm = MPI.COMM_WORLD
         rank = MPI.Comm_rank(comm)
         nprocs = MPI.Comm_size(comm)

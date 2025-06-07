@@ -13,6 +13,11 @@ export solve, @physics, @equation, @solver, @bc, @algorithm
 export smart_solve, auto_case, load_case, save_case
 export structured_mesh, unstructured_mesh
 export equation_to_solver, detect_physics
+# Export new HPC optimization functions
+export apply_automatic_hpc_optimization, analyze_physics_complexity
+export analyze_hardware_capability, determine_hpc_necessity, upgrade_to_hpc_solver
+export analyze_equations, determine_solver_type, create_solver_from_type
+export has_navier_stokes, has_turbulence, has_heat_transfer, has_compressibility, solver_name
 
 # ============================================================================
 # ENHANCED MATHEMATICAL EQUATION INTEGRATION
@@ -41,13 +46,16 @@ function smart_solve(case_path::String, solver_def; time::Real=1.0, dt::Real=1e-
     # 5. Load or set boundary conditions
     apply_smart_bcs(fields, case_info, physics_info)
     
-    # 6. Convert mathematical equations to solver
+    # 6. Convert mathematical equations to solver with automatic HPC optimization
     solver = equation_to_solver(physics_info, mesh, solver_def)
     
-    # 7. Run simulation with persistence
+    # 7. Apply automatic HPC optimization based on problem characteristics
+    solver = apply_automatic_hpc_optimization(solver, mesh, physics_info)
+    
+    # 8. Run simulation with persistence
     result = execute_simulation(solver, fields, time, dt, case_info)
     
-    # 8. Auto-save complete OpenFOAM case
+    # 9. Auto-save complete OpenFOAM case
     save_case(case_info, fields, solver, result)
     
     println("✅ Mathematical CFD completed: $(result[:steps]) steps")
@@ -690,6 +698,349 @@ RAS
 }
 """
     write(joinpath(constant_dir, "turbulenceProperties"), turbulence_content)
+end
+
+# ============================================================================
+# AUTOMATIC HPC OPTIMIZATION INTEGRATION
+# ============================================================================
+
+"""
+    apply_automatic_hpc_optimization(solver, mesh, physics_info)
+
+Intelligently applies HPC optimizations based on problem characteristics.
+Analyzes mesh size, physics complexity, and available hardware to select
+optimal HPC-optimized solvers automatically.
+"""
+function apply_automatic_hpc_optimization(solver, mesh, physics_info)
+    # Check if solver is already HPC-optimized
+    solver_type = solver_name(solver)
+    if solver_type in [:HPCOptimizedPISO, :ParallelPISO, :HPCOptimizedSIMPLE, :HPCOptimizedPIMPLE]
+        println("  🚀 Solver already HPC-optimized: $solver_type")
+        return solver
+    end
+    
+    # Analyze problem characteristics
+    n_cells = length(mesh.cells)
+    physics_complexity = analyze_physics_complexity(physics_info)
+    hardware_capability = analyze_hardware_capability()
+    
+    println("  🔍 Analyzing problem for HPC optimization:")
+    println("    📐 Mesh cells: $n_cells")
+    println("    🧮 Physics complexity: $physics_complexity")
+    println("    💻 Hardware: $hardware_capability")
+    
+    # Decision logic for HPC optimization
+    should_use_hpc = determine_hpc_necessity(n_cells, physics_complexity, hardware_capability)
+    
+    if should_use_hpc
+        println("  🎯 Applying automatic HPC optimization...")
+        return upgrade_to_hpc_solver(solver, mesh, physics_info)
+    else
+        println("  ✅ Standard solver is optimal for this problem size")
+        return solver
+    end
+end
+
+"""
+    analyze_physics_complexity(physics_info)
+
+Analyzes the complexity of the physics to determine HPC necessity.
+"""
+function analyze_physics_complexity(physics_info)
+    complexity_score = 0
+    
+    # Check for Navier-Stokes equations
+    if has_navier_stokes(physics_info)
+        complexity_score += 3
+    end
+    
+    # Check for turbulence modeling
+    if has_turbulence(physics_info)
+        complexity_score += 2
+    end
+    
+    # Check for heat transfer
+    if has_heat_transfer(physics_info)
+        complexity_score += 1
+    end
+    
+    # Check for compressibility
+    if has_compressibility(physics_info)
+        complexity_score += 2
+    end
+    
+    if complexity_score >= 4
+        return :high
+    elseif complexity_score >= 2
+        return :medium
+    else
+        return :low
+    end
+end
+
+"""
+    analyze_hardware_capability()
+
+Analyzes available hardware for HPC optimization potential.
+"""
+function analyze_hardware_capability()
+    capability = Dict(:threads => Threads.nthreads())
+    
+    # Check for MPI availability
+    capability[:mpi] = try
+        # MPI support detection without using inside function
+        if isdefined(Main, :MPI) && Main.MPI.Initialized()
+            true
+        else
+            false
+        end
+    catch
+        false
+    end
+    
+    # Check for GPU availability  
+    capability[:gpu] = try
+        # CUDA support detection without using inside function
+        if isdefined(Main, :CUDA) && Main.CUDA.functional()
+            true
+        else
+            false
+        end
+    catch
+        false
+    end
+    
+    return capability
+end
+
+"""
+    determine_hpc_necessity(n_cells, physics_complexity, hardware_capability)
+
+Intelligent decision making for HPC optimization necessity.
+"""
+function determine_hpc_necessity(n_cells, physics_complexity, hardware_capability)
+    # Always use HPC for large problems
+    if n_cells > 50000
+        return true
+    end
+    
+    # Use HPC for medium problems with complex physics
+    if n_cells > 10000 && physics_complexity in [:high, :medium]
+        return true
+    end
+    
+    # Use HPC for complex physics even on smaller meshes if hardware supports it
+    if physics_complexity == :high && hardware_capability[:threads] > 2
+        return true
+    end
+    
+    # Use HPC if parallel hardware is available for medium+ problems
+    if n_cells > 5000 && (hardware_capability[:mpi] || hardware_capability[:gpu])
+        return true
+    end
+    
+    return false
+end
+
+"""
+    upgrade_to_hpc_solver(solver, mesh, physics_info)
+
+Upgrades a standard solver to its HPC-optimized equivalent.
+"""
+function upgrade_to_hpc_solver(solver, mesh, physics_info)
+    current_type = solver_name(solver)
+    
+    # Access HPC solvers from parent module hierarchy
+    
+    # Mapping from standard solvers to HPC-optimized versions
+    hpc_mapping = Dict(
+        :PISO => :HPCOptimizedPISO,
+        :SIMPLE => :HPCOptimizedSIMPLE,  # Now implemented!
+        :PIMPLE => :HPCOptimizedPIMPLE   # Future implementation
+    )
+    
+    if haskey(hpc_mapping, current_type)
+        hpc_type = hpc_mapping[current_type]
+        
+        if hpc_type == :HPCOptimizedPISO
+            println("    🔄 Upgrading $current_type → HPCOptimizedPISO")
+            # Return the HPC solver constructor call for later execution
+            return (:HPCOptimizedPISO, mesh)
+        elseif hpc_type == :HPCOptimizedSIMPLE
+            println("    🔄 Upgrading $current_type → HPCOptimizedSIMPLE")
+            # Return the HPC solver constructor call for later execution
+            return (:HPCOptimizedSIMPLE, mesh)
+        else
+            @warn "HPC version of $current_type not yet implemented, using standard solver"
+            return (:OptimizedCFDSolver, mesh, current_type)
+        end
+    else
+        println("    ⚠️  No HPC version available for $current_type, keeping standard solver")
+        return solver
+    end
+end
+
+# Helper functions for physics analysis
+function has_navier_stokes(physics_info)
+    # Check if physics involves momentum equations
+    if haskey(physics_info, :momentum) || haskey(physics_info, :velocity)
+        return true
+    end
+    
+    # Check for "navier" in key names
+    key_strings = string.(keys(physics_info))
+    for key_str in key_strings
+        if contains(key_str, "navier")
+            return true
+        end
+    end
+    return false
+end
+
+function has_turbulence(physics_info)
+    # Check for turbulence models
+    key_strings = string.(keys(physics_info))
+    turbulence_keywords = ["turbulent", "reynolds", "les", "rans", "sgs"]
+    
+    for key_str in key_strings
+        for keyword in turbulence_keywords
+            if contains(key_str, keyword)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function has_heat_transfer(physics_info)
+    # Check for energy/temperature equations
+    if haskey(physics_info, :energy) || haskey(physics_info, :temperature)
+        return true
+    end
+    
+    # Check for heat/thermal keywords
+    key_strings = string.(keys(physics_info))
+    heat_keywords = ["heat", "thermal"]
+    
+    for key_str in key_strings
+        for keyword in heat_keywords
+            if contains(key_str, keyword)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function has_compressibility(physics_info)
+    # Check for compressible flow indicators
+    if haskey(physics_info, :density_variation) || haskey(physics_info, :mach_number)
+        return true
+    end
+    
+    # Check for compressibility keywords
+    key_strings = string.(keys(physics_info))
+    compressible_keywords = ["compressible", "mach", "sonic"]
+    
+    for key_str in key_strings
+        for keyword in compressible_keywords
+            if contains(key_str, keyword)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function solver_name(solver)
+    # Extract solver type name
+    if isa(solver, Symbol)
+        return solver
+    elseif hasfield(typeof(solver), :name)
+        return solver.name
+    else
+        # Try to extract from type name
+        type_name = string(typeof(solver))
+        if contains(type_name, "PISO")
+            return :PISO
+        elseif contains(type_name, "SIMPLE")
+            return :SIMPLE
+        elseif contains(type_name, "PIMPLE")
+            return :PIMPLE
+        else
+            return :unknown
+        end
+    end
+end
+
+# Enhanced solve function with automatic HPC optimization
+"""
+    solve(equations...; mesh=nothing, auto_optimize=true, kwargs...)
+
+Enhanced solve function with automatic HPC optimization.
+"""
+function solve(equations...; mesh=nothing, auto_optimize=true, kwargs...)
+    if mesh === nothing
+        error("Mesh must be provided for equation solving")
+    end
+    
+    # Analyze equations to determine physics
+    physics_info = analyze_equations(equations...)
+    
+    # Create solver based on physics
+    solver_type = determine_solver_type(physics_info)
+    solver = create_solver_from_type(solver_type, mesh)
+    
+    # Apply automatic HPC optimization if enabled
+    if auto_optimize
+        solver = apply_automatic_hpc_optimization(solver, mesh, physics_info)
+    end
+    
+    println("  🎯 Selected solver: $(solver_name(solver))")
+    return solver
+end
+
+function analyze_equations(equations...)
+    physics_info = Dict()
+    
+    for eq in equations
+        # Extract physics information from equation analysis
+        # This is a simplified version - can be expanded
+        if contains(string(eq), "∇²")
+            physics_info[:diffusion] = true
+        end
+        if contains(string(eq), "∇⋅")
+            physics_info[:convection] = true
+        end
+        if contains(string(eq), "∂t")
+            physics_info[:time_dependent] = true
+        end
+        if contains(string(eq), "U") && contains(string(eq), "p")
+            physics_info[:momentum] = true
+        end
+    end
+    
+    return physics_info
+end
+
+function determine_solver_type(physics_info)
+    # Enhanced logic for solver selection
+    if haskey(physics_info, :momentum)
+        # Check if it's time-dependent or steady-state
+        if haskey(physics_info, :time_dependent)
+            return :PISO  # PISO for transient momentum equations
+        else
+            return :SIMPLE  # SIMPLE for steady-state momentum equations
+        end
+    else
+        return :Laplacian  # For simpler equations
+    end
+end
+
+function create_solver_from_type(solver_type, mesh)
+    # This would be implemented to create the appropriate solver
+    # For now, return a symbol representing the solver type
+    return solver_type
 end
 
 end # module MathematicalCFD

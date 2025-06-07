@@ -69,6 +69,26 @@ include("test_config.jl")
             include("integration/agentic/test_real.jl")
             include("integration/agentic/test_simple.jl")
         end
+        
+        @testset "HPC Framework Validation" begin
+            @info "Running HPC framework validation tests..."
+            
+            @testset "HPC Quick Tests" begin
+                include("../test_hpc_quick.jl")
+            end
+            
+            @testset "HPC SIMPLE Solver" begin
+                include("../test_hpc_simple_solver.jl")
+            end
+            
+            @testset "Numerical Accuracy Validation" begin
+                include("../test_numerical_accuracy_validation.jl")
+            end
+            
+            @testset "Parallel Scaling Tests" begin
+                include("../test_parallel_scaling_larger_problems.jl")
+            end
+        end
     end
     
     # Validation Tests (comprehensive physics validation)

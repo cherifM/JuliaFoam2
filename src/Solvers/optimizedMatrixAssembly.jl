@@ -7,6 +7,7 @@ using LinearAlgebra
 using SparseArrays
 using StaticArrays
 using Base.Threads
+using ...CFDCore
 
 # Optional vectorization support
 const HAS_LOOPVECTORIZATION = try
@@ -435,35 +436,121 @@ end
 Get cell neighbors in cache-friendly order.
 """
 function get_cell_neighbors(mesh, cell_id::Int)
-    # Placeholder - return neighboring cell IDs
-    # Real implementation would access mesh connectivity
-    
-    # Simulate 6-neighbor stencil (3D)
-    neighbors = Int[]
-    for offset in [-1, 1, -mesh.nx, mesh.nx, -mesh.nx*mesh.ny, mesh.nx*mesh.ny]
-        neighbor = cell_id + offset
-        if 1 <= neighbor <= length(mesh.cells)
-            push!(neighbors, neighbor)
+    # Real implementation extracting neighbors from mesh connectivity
+    if isa(mesh, UnstructuredMesh) && hasfield(typeof(mesh), :cell_to_cell)
+        # For unstructured mesh with explicit connectivity
+        return mesh.cell_to_cell[cell_id]
+    elseif hasfield(typeof(mesh), :cells) && hasfield(typeof(mesh), :faces)
+        # Extract neighbors through face connectivity
+        cell = mesh.cells[cell_id]
+        neighbors = Int[]
+        
+        for face_id in cell.faces
+            face = mesh.faces[face_id]
+            # Get neighbor through face
+            if face.owner == cell_id && face.neighbor > 0
+                push!(neighbors, face.neighbor)
+            elseif face.neighbor == cell_id && face.owner > 0
+                push!(neighbors, face.owner)
+            end
         end
+        
+        return unique(neighbors)
+    else
+        # Fallback for structured mesh
+        neighbors = Int[]
+        if hasfield(typeof(mesh), :nx) && hasfield(typeof(mesh), :ny)
+            # 3D structured mesh
+            nx, ny = mesh.nx, mesh.ny
+            nz = hasfield(typeof(mesh), :nz) ? mesh.nz : div(length(mesh.cells), nx * ny)
+            
+            # Convert to i,j,k indices
+            k = div(cell_id - 1, nx * ny)
+            j = div((cell_id - 1) % (nx * ny), nx)
+            i = (cell_id - 1) % nx
+            
+            # Add neighbors
+            if i > 0; push!(neighbors, cell_id - 1); end
+            if i < nx - 1; push!(neighbors, cell_id + 1); end
+            if j > 0; push!(neighbors, cell_id - nx); end
+            if j < ny - 1; push!(neighbors, cell_id + nx); end
+            if k > 0; push!(neighbors, cell_id - nx * ny); end
+            if k < nz - 1; push!(neighbors, cell_id + nx * ny); end
+        end
+        
+        return neighbors
     end
-    
-    return neighbors
 end
 
 """
 Get face area between two cells.
 """
 function get_face_area(mesh, cell_id1::Int, cell_id2::Int)
-    # Placeholder - return face area
-    return 1.0  # Simplified
+    # Find the face between two cells
+    if hasfield(typeof(mesh), :cells) && hasfield(typeof(mesh), :faces)
+        cell1 = mesh.cells[cell_id1]
+        
+        # Search for common face
+        for face_id in cell1.faces
+            face = mesh.faces[face_id]
+            if (face.owner == cell_id1 && face.neighbor == cell_id2) ||
+               (face.owner == cell_id2 && face.neighbor == cell_id1)
+                return face.area
+            end
+        end
+        
+        # No face found - cells not neighbors
+        return 0.0
+    else
+        # For structured mesh, compute based on spacing
+        if hasfield(typeof(mesh), :spacing)
+            # Assuming uniform grid for simplicity
+            return prod(mesh.spacing) / minimum(mesh.spacing)
+        else
+            # Default unit area
+            return 1.0
+        end
+    end
 end
 
 """
 Get distance between cell centers.
 """
 function get_cell_distance(mesh, cell_id1::Int, cell_id2::Int)
-    # Placeholder - return center-to-center distance
-    return 1.0  # Simplified
+    # Get actual distance between cell centers
+    if hasfield(typeof(mesh), :cells)
+        cell1 = mesh.cells[cell_id1]
+        cell2 = mesh.cells[cell_id2]
+        
+        # Compute Euclidean distance between centers
+        return norm(cell1.center - cell2.center)
+    else
+        # For structured mesh with uniform spacing
+        if hasfield(typeof(mesh), :spacing)
+            # Compute based on index difference
+            nx = mesh.nx
+            ny = hasfield(typeof(mesh), :ny) ? mesh.ny : 1
+            
+            # Convert to i,j,k indices
+            k1 = div(cell_id1 - 1, nx * ny)
+            j1 = div((cell_id1 - 1) % (nx * ny), nx)
+            i1 = (cell_id1 - 1) % nx
+            
+            k2 = div(cell_id2 - 1, nx * ny)
+            j2 = div((cell_id2 - 1) % (nx * ny), nx)
+            i2 = (cell_id2 - 1) % nx
+            
+            # Distance in grid units
+            di = abs(i2 - i1) * mesh.spacing[1]
+            dj = abs(j2 - j1) * (length(mesh.spacing) > 1 ? mesh.spacing[2] : mesh.spacing[1])
+            dk = abs(k2 - k1) * (length(mesh.spacing) > 2 ? mesh.spacing[3] : mesh.spacing[1])
+            
+            return sqrt(di^2 + dj^2 + dk^2)
+        else
+            # Default unit distance
+            return 1.0
+        end
+    end
 end
 
 # ============================================================================

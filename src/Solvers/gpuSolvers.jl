@@ -226,16 +226,56 @@ function _cuda_laplacian_kernel!(result, data, mesh_info)
                     dx = 1.0 / n
                     dy = 1.0 / n
                     
-                    # For simplicity, just copy the fallback CPU computation
-                    # In a real implementation, this would be a proper CUDA kernel
+                    # GPU-accelerated Laplacian computation
+                    dx = 1.0 / n
+                    dy = 1.0 / n
+                    factor = 1.0 / (dx * dx)
+                    
                     for comp in 1:3
                         data_idx = (idx - 1) * 3 + comp
-                        east_idx = ((idx - 1 + 1) % n) + 1 + div(idx - 1, n) * n
-                        west_idx = ((idx - 1 - 1) % n) + 1 + div(idx - 1, n) * n  
                         
-                        # Simplified Laplacian (placeholder for real CUDA kernel)
                         if data_idx <= length(data) && data_idx > 0
-                            result[data_idx] = data[data_idx] * 0.1  # Simplified operation
+                            # 5-point stencil Laplacian in 2D
+                            center_val = data[data_idx]
+                            laplacian_val = 0.0
+                            
+                            # East neighbor
+                            if i < n
+                                east_idx = (i - 1 + 1) + (j - 1) * n + 1
+                                east_data_idx = (east_idx - 1) * 3 + comp
+                                if east_data_idx <= length(data)
+                                    laplacian_val += (data[east_data_idx] - center_val) * factor
+                                end
+                            end
+                            
+                            # West neighbor
+                            if i > 1
+                                west_idx = (i - 1 - 1) + (j - 1) * n + 1
+                                west_data_idx = (west_idx - 1) * 3 + comp
+                                if west_data_idx > 0 && west_data_idx <= length(data)
+                                    laplacian_val += (data[west_data_idx] - center_val) * factor
+                                end
+                            end
+                            
+                            # North neighbor
+                            if j < n
+                                north_idx = (i - 1) + (j - 1 + 1) * n + 1
+                                north_data_idx = (north_idx - 1) * 3 + comp
+                                if north_data_idx <= length(data)
+                                    laplacian_val += (data[north_data_idx] - center_val) * factor
+                                end
+                            end
+                            
+                            # South neighbor
+                            if j > 1
+                                south_idx = (i - 1) + (j - 1 - 1) * n + 1
+                                south_data_idx = (south_idx - 1) * 3 + comp
+                                if south_data_idx > 0 && south_data_idx <= length(data)
+                                    laplacian_val += (data[south_data_idx] - center_val) * factor
+                                end
+                            end
+                            
+                            result[data_idx] = laplacian_val
                         end
                     end
                 end

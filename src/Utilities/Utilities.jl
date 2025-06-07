@@ -602,9 +602,44 @@ These provide intuitive mathematical notation for mesh and post-processing opera
 
 Mesh generation operator using Unicode notation.
 """
-function ℳ(mesh_params...)
-    # Placeholder for mesh generation operator
-    error("Mesh generation operator ℳ not yet implemented")
+function ℳ(mesh_type::Symbol, params...)
+    # Mesh generation operator implementation
+    if mesh_type == :unit_cube
+        # Generate unit cube mesh
+        if length(params) >= 1
+            n = params[1]
+            return create_unit_cube_mesh(n, n, n)
+        else
+            return create_unit_cube_mesh(10, 10, 10)
+        end
+    elseif mesh_type == :periodic_2d
+        # Generate 2D periodic mesh
+        if length(params) >= 2
+            nx, ny = params[1], params[2]
+            return create_periodic_mesh_2d(nx, ny)
+        else
+            return create_periodic_mesh_2d(20, 20)
+        end
+    elseif mesh_type == :cavity
+        # Generate lid-driven cavity mesh
+        if length(params) >= 1
+            n = params[1]
+            return BlockMesh.create_cavity_mesh(n)
+        else
+            return BlockMesh.create_cavity_mesh(20)
+        end
+    elseif mesh_type == :channel
+        # Generate channel mesh
+        if length(params) >= 3
+            nx, ny, nz = params[1], params[2], params[3]
+            return BlockMesh.create_channel_mesh(nx, ny, nz)
+        else
+            return BlockMesh.create_channel_mesh(50, 20, 10)
+        end
+    else
+        @warn "Unsupported mesh type: $mesh_type, generating default unit cube"
+        return create_unit_cube_mesh(10, 10, 10)
+    end
 end
 
 """
@@ -636,8 +671,26 @@ end
 Volume integral operator using Unicode notation.
 """
 function ∫(integrand::Union{ScalarField, VectorField}, domain::AbstractMesh)
-    # Placeholder for volume integration
-    error("Volume integral operator ∫ not yet implemented")
+    # Volume integration implementation
+    if isa(integrand, ScalarField)
+        # Scalar volume integral: ∫ φ dV
+        total_integral = 0.0
+        for (i, cell) in enumerate(domain.cells)
+            if i <= length(integrand.data)
+                total_integral += integrand.data[i] * cell.volume
+            end
+        end
+        return total_integral
+    else
+        # Vector volume integral: ∫ U dV
+        total_integral = SVector(0.0, 0.0, 0.0)
+        for (i, cell) in enumerate(domain.cells)
+            if i <= length(integrand.data)
+                total_integral += integrand.data[i] * cell.volume
+            end
+        end
+        return total_integral
+    end
 end
 
 """
@@ -646,8 +699,48 @@ end
 Surface integral operator using Unicode notation.
 """
 function ∮(integrand::Union{ScalarField, VectorField}, boundary::Vector{String})
-    # Placeholder for surface integration
-    error("Surface integral operator ∮ not yet implemented")
+    # Surface integration implementation
+    mesh = integrand.mesh
+    
+    if isa(integrand, ScalarField)
+        # Scalar surface integral: ∮ φ dS
+        total_integral = 0.0
+        
+        # Integrate over specified boundary patches
+        for patch_name in boundary
+            if haskey(mesh.boundaries, patch_name)
+                face_ids = mesh.boundaries[patch_name]
+                for face_id in face_ids
+                    face = mesh.faces[face_id]
+                    # Use cell center value at boundary (simplified)
+                    owner_id = face.owner
+                    if owner_id <= length(integrand.data)
+                        total_integral += integrand.data[owner_id] * face.area
+                    end
+                end
+            end
+        end
+        return total_integral
+    else
+        # Vector surface integral: ∮ U⋅n dS (flux through surface)
+        total_flux = 0.0
+        
+        for patch_name in boundary
+            if haskey(mesh.boundaries, patch_name)
+                face_ids = mesh.boundaries[patch_name]
+                for face_id in face_ids
+                    face = mesh.faces[face_id]
+                    owner_id = face.owner
+                    if owner_id <= length(integrand.data)
+                        # Dot product with face normal
+                        flux = dot(integrand.data[owner_id], face.normal) * face.area
+                        total_flux += flux
+                    end
+                end
+            end
+        end
+        return total_flux
+    end
 end
 
 """
