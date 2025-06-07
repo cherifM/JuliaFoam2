@@ -6,6 +6,19 @@
 Test 5.1: 1D Convection-Diffusion
 Test combined convection and diffusion with analytical solution
 """
+# Import scientific_notation function
+using Printf
+
+function scientific_notation(x)
+    if x == 0.0
+        return "0.0"
+    else
+        exp = floor(Int, log10(abs(x)))
+        coef = x / 10.0^exp
+        return @sprintf("%.3fe%d", coef, exp)
+    end
+end
+
 function test_convection_diffusion_1d()
     println("\n" * "="^60)
     println("TEST 5.1: 1D Convection-Diffusion")
@@ -18,7 +31,7 @@ function test_convection_diffusion_1d()
     # Analytical: φ(x) = (exp(Pe*x) - 1)/(exp(Pe) - 1), Pe = U/α
     
     n = 100
-    mesh = create_unit_cube_mesh(n, 2, 2)
+    mesh = CFD.Utilities.create_unit_cube_mesh(n, 2, 2)
     
     # Test different Peclet numbers
     test_cases = [
@@ -31,30 +44,44 @@ function test_convection_diffusion_1d()
         println("\n$(case.name): U=$(case.U), α=$(case.α)")
         
         # Velocity field (constant in x-direction)
-        U_field = VectorField(:U, mesh,
-                             [SVector(case.U, 0.0, 0.0) for _ in mesh.cells])
+        U_data = [SVector(case.U, 0.0, 0.0) for _ in mesh.cells]
+        U_bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
+        U_field = CFDCore.Field{SVector{3,Float64}, 3, typeof(mesh)}(:U, mesh, U_data, U_bcs, nothing, nothing)
         
-        # Scalar field
-        φ = ScalarField(:phi, mesh, zeros(length(mesh.cells)))
+        # Scalar field with proper boundary conditions for mesh patches
+        φ_data = zeros(length(mesh.cells))
+        φ_bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
         
-        # Boundary conditions
-        φ.boundary_conditions["left"] = DirichletBC((x,y,z,t) -> 0.0)
-        φ.boundary_conditions["right"] = DirichletBC((x,y,z,t) -> 1.0)
-        for patch in ["top", "bottom", "front", "back"]
-            φ.boundary_conditions[patch] = NeumannBC((x,y,z,t) -> 0.0)
-        end
+        # Set boundary conditions for actual mesh patches
+        φ_bcs["inlet"] = CFDCore.DirichletBC((x,y,z,t) -> 0.0)
+        φ_bcs["outlet"] = CFDCore.DirichletBC((x,y,z,t) -> 1.0)
+        φ_bcs["walls"] = CFDCore.NeumannBC((x,y,z,t) -> 0.0)
+        
+        φ = CFDCore.Field{Float64, 3, typeof(mesh)}(:phi, mesh, φ_data, φ_bcs, nothing, nothing)
         
         # Assemble system: div(U*φ) - div(α*grad(φ)) = 0
-        # Using upwind for convection
-        A_conv, b_conv = Numerics.fvm.div(U_field, φ, UpwindInterpolation())
-        A_diff, b_diff = Numerics.fvm.laplacian(case.α, φ)
+        # First compute face flux from velocity field
+        face_flux_data = zeros(length(mesh.faces))
+        for (i, face) in enumerate(mesh.faces)
+            # Simple face flux: U dot face_normal * face_area
+            U_owner = U_field.data[face.owner]
+            flux = (U_owner ⋅ face.normal) * face.area
+            face_flux_data[i] = flux
+        end
+        face_flux_bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
+        face_flux = CFDCore.Field{Float64, 3, typeof(mesh)}(:face_flux, mesh, face_flux_data, face_flux_bcs, nothing, nothing)
         
-        A = A_conv - A_diff
-        b = b_conv - b_diff
+        # Using upwind for convection
+        conv_matrix = Numerics.fvm.div(face_flux, φ, scheme=Numerics.fvm.UpwindScheme())
+        diff_matrix = Numerics.fvm.laplacian(case.α, φ)
+        
+        # Extract matrices and vectors from FvMatrix objects
+        A = conv_matrix.A - diff_matrix.A
+        b = conv_matrix.b - diff_matrix.b
         
         # Solve
-        solver = Solvers.BiCGSTAB(tol=1e-10)
-        result = Solvers.solve(solver, A, b)
+        solver = CFD.Solvers.BiCGSTAB(tol=1e-10)
+        result = CFD.Solvers.solve(solver, A, b)
         
         test_results["conv_diff_$(case.name)_converged"] = result.converged
         

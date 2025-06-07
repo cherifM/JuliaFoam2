@@ -9,6 +9,11 @@ using CFD.Solvers
 using LinearAlgebra
 using SparseArrays
 using Test
+try
+    using CUDA
+catch
+    # CUDA not available
+end
 
 # Test parallel linear solvers
 function test_parallel_solvers()
@@ -78,8 +83,7 @@ function test_gpu_solvers()
     # Check if GPU is available
     gpu_available = false
     try
-        using CUDA
-        gpu_available = CUDA.functional()
+        gpu_available = isdefined(Main, :CUDA) && CUDA.functional()
     catch
         println("  CUDA.jl not available - skipping GPU tests")
         test_results["gpu_available"] = false

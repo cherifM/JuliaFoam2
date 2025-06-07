@@ -29,8 +29,12 @@ end
 println("\nTesting scalar field creation...")
 data = [1.0 + i*0.1 for i in 1:length(mesh.cells)]
 
-# Use direct constructor that ValidationWorkflow uses
-bcs = Dict{String, CFD.CFDCore.AbstractBoundaryCondition}()
+# Use direct constructor that ValidationWorkflow uses with proper boundary conditions
+bcs = Dict{String, CFD.CFDCore.AbstractBoundaryCondition}(
+    "walls" => CFD.CFDCore.DirichletBC((x, y, z, t) -> 0.0),
+    "inlet" => CFD.CFDCore.DirichletBC((x, y, z, t) -> 1.0), 
+    "outlet" => CFD.CFDCore.NeumannBC((x, y, z, t) -> 0.0)
+)
 phi = CFD.CFDCore.Field{Float64, 3, typeof(mesh)}(:test, mesh, data, bcs, nothing, nothing)
 println("✓ Scalar field created with $(length(phi.data)) values")
 

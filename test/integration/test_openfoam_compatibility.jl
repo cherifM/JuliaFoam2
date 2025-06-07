@@ -9,7 +9,7 @@ using StaticArrays
     
     @testset "Test Case Availability" begin
         # Check that OpenFOAM test cases are available
-        test_cases_dir = joinpath(@__DIR__, "of", "tut")
+        test_cases_dir = joinpath(@__DIR__, "..", "of", "tut")
         @test isdir(test_cases_dir)
         
         # Check specific test cases

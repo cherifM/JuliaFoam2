@@ -222,7 +222,7 @@ function generate_mesh(block_dict::BlockMeshDict{T}) where T
                             existing_face.area,
                             existing_face.normal,
                             existing_face.owner,
-                            cell_id - 1,  # neighbor (0-based)
+                            cell_id,  # neighbor (1-based for Julia)
                             false  # no longer boundary
                         )
                         
@@ -242,7 +242,7 @@ function generate_mesh(block_dict::BlockMeshDict{T}) where T
                             face_center,
                             face_area,
                             face_normal,
-                            cell_id - 1,  # owner (0-based)
+                            cell_id,  # owner (1-based for Julia)
                             -1,  # neighbor (-1 for now)
                             is_boundary
                         )
@@ -533,18 +533,95 @@ function generate_boundary_patches(block_dict::BlockMeshDict{T}, faces::Vector{C
                                  nx::Int, ny::Int, nz::Int, point_map::Dict{Tuple{Int,Int,Int}, Int}) where T
     boundaries = Dict{String, Vector{Int}}()
     
+    # Get block corner vertices for geometric identification
+    block_vertices = [v.coords for v in block_dict.vertices]
+    
     for patch in block_dict.boundaries
         patch_faces = Int[]
         
         # For each face definition in the patch
-        for face_vertices in patch.faces
-            # Find the face ID that matches these vertices
-            face_vertex_set = Set(face_vertices)
+        for face_vertices_indices in patch.faces
+            # Get the 3D coordinates of the patch face vertices from block definition
+            patch_face_coords = [block_vertices[idx + 1] for idx in face_vertices_indices]  # +1 for 1-based indexing
             
+            # Calculate the center and normal of the expected patch face
+            patch_center = sum(patch_face_coords) / length(patch_face_coords)
+            
+            # For quad faces, calculate normal using cross product
+            if length(patch_face_coords) == 4
+                v1 = patch_face_coords[2] - patch_face_coords[1]
+                v2 = patch_face_coords[4] - patch_face_coords[1]
+                patch_normal = normalize(cross(v1, v2))
+            else
+                # Fallback for non-quad faces
+                v1 = patch_face_coords[2] - patch_face_coords[1]
+                v2 = patch_face_coords[3] - patch_face_coords[1]
+                patch_normal = normalize(cross(v1, v2))
+            end
+            
+            # Find all boundary faces that belong to this patch by geometric position
             for (face_id, face) in enumerate(faces)
-                if face.boundary && Set(face.nodes) == face_vertex_set
-                    push!(patch_faces, face_id - 1)  # 0-based indexing
-                    break
+                if face.boundary
+                    # Check if face is on the same plane as the patch
+                    face_to_patch = face.center - patch_center
+                    
+                    # Face is on the patch if:
+                    # 1. The vector from patch center to face center is nearly perpendicular to patch normal
+                    # 2. OR the face center is very close to the patch plane
+                    
+                    distance_to_plane = abs(dot(face_to_patch, patch_normal))
+                    parallel_distance = norm(face_to_patch - dot(face_to_patch, patch_normal) * patch_normal)
+                    
+                    # Tolerance based on mesh size
+                    tolerance = 1.0 / min(nx, ny, nz) * 0.1  # 10% of minimum cell size
+                    
+                    if distance_to_plane < tolerance
+                        # Check if face is within the bounds of the patch
+                        # For a unit cube, check coordinate ranges
+                        is_on_patch = true
+                        
+                        # Determine which face this is based on normal direction
+                        if abs(patch_normal[1]) > 0.9  # X-direction face (inlet/outlet)
+                            # Check Y and Z coordinates are within bounds
+                            patch_y_min = minimum(coord[2] for coord in patch_face_coords)
+                            patch_y_max = maximum(coord[2] for coord in patch_face_coords)
+                            patch_z_min = minimum(coord[3] for coord in patch_face_coords)
+                            patch_z_max = maximum(coord[3] for coord in patch_face_coords)
+                            
+                            if !(patch_y_min - tolerance <= face.center[2] <= patch_y_max + tolerance &&
+                                 patch_z_min - tolerance <= face.center[3] <= patch_z_max + tolerance)
+                                is_on_patch = false
+                            end
+                            
+                        elseif abs(patch_normal[2]) > 0.9  # Y-direction face (front/back)
+                            # Check X and Z coordinates are within bounds
+                            patch_x_min = minimum(coord[1] for coord in patch_face_coords)
+                            patch_x_max = maximum(coord[1] for coord in patch_face_coords)
+                            patch_z_min = minimum(coord[3] for coord in patch_face_coords)
+                            patch_z_max = maximum(coord[3] for coord in patch_face_coords)
+                            
+                            if !(patch_x_min - tolerance <= face.center[1] <= patch_x_max + tolerance &&
+                                 patch_z_min - tolerance <= face.center[3] <= patch_z_max + tolerance)
+                                is_on_patch = false
+                            end
+                            
+                        elseif abs(patch_normal[3]) > 0.9  # Z-direction face (top/bottom)
+                            # Check X and Y coordinates are within bounds
+                            patch_x_min = minimum(coord[1] for coord in patch_face_coords)
+                            patch_x_max = maximum(coord[1] for coord in patch_face_coords)
+                            patch_y_min = minimum(coord[2] for coord in patch_face_coords)
+                            patch_y_max = maximum(coord[2] for coord in patch_face_coords)
+                            
+                            if !(patch_x_min - tolerance <= face.center[1] <= patch_x_max + tolerance &&
+                                 patch_y_min - tolerance <= face.center[2] <= patch_y_max + tolerance)
+                                is_on_patch = false
+                            end
+                        end
+                        
+                        if is_on_patch
+                            push!(patch_faces, face_id)  # 1-based indexing for Julia
+                        end
+                    end
                 end
             end
         end

@@ -11,6 +11,18 @@ using LinearAlgebra
 using StaticArrays
 using Test
 
+# Import FFTW with proper error handling
+global HAVE_FFTW = false
+try
+    using FFTW
+    global HAVE_FFTW = true
+    # Import FFT functions into current scope
+    import FFTW: fft, ifft
+catch
+    println("Warning: FFTW not available - spectral methods tests will be skipped")
+    global HAVE_FFTW = false
+end
+
 # Test high-order schemes
 function test_high_order_schemes()
     println("\n" * "="^60)
@@ -27,6 +39,9 @@ function test_high_order_schemes()
     # Test function: smooth sine wave
     u_exact = sin.(2π * x)
     
+    # Exact derivative
+    du_exact = 2π * cos.(2π * x)
+    
     # Test QUICK scheme
     println("\n10.1.1 QUICK Scheme (3rd Order)")
     try
@@ -37,9 +52,6 @@ function test_high_order_schemes()
             # QUICK scheme for du/dx
             du_dx[i] = (3*u_exact[i+1] - 3*u_exact[i] - u_exact[i-1] + u_exact[i-2]) / (3*dx)
         end
-        
-        # Exact derivative
-        du_exact = 2π * cos.(2π * x)
         
         # Calculate error (exclude boundaries)
         error_quick = norm(du_dx[3:n-1] - du_exact[3:n-1]) / norm(du_exact[3:n-1])
@@ -237,10 +249,16 @@ function test_spectral_methods()
     
     test_results = Dict{String, Bool}()
     
+    # Initialize variables that will be used across test blocks
+    u = nothing
+    du_spectral = nothing
+    
     # Test FFT-based differentiation
     println("\n10.4.1 Spectral Differentiation")
     try
-        using FFTW
+        if !HAVE_FFTW
+            throw(ErrorException("FFTW not available"))
+        end
         
         # Grid
         n = 128
@@ -276,6 +294,10 @@ function test_spectral_methods()
     # Test dealiasing
     println("\n10.4.2 Dealiasing (2/3 Rule)")
     try
+        if !HAVE_FFTW || isnothing(u) || isnothing(du_spectral)
+            throw(ErrorException("FFTW not available or spectral differentiation failed"))
+        end
+        
         # Nonlinear term u * du/dx
         u_nonlinear = u .* du_spectral
         

@@ -6,7 +6,8 @@ This phase validates moving mesh capabilities, AMI (Arbitrary Mesh Interface), a
 
 using CFD
 using CFD.CFDCore
-using CFD.Mesh
+using CFD.MovingMesh
+using CFD.AMI
 using CFD.Physics
 using LinearAlgebra
 using StaticArrays

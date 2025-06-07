@@ -96,8 +96,12 @@ export D, 𝕊, Ω  # Enhanced mathematical operators (safe symbols)
 export @equation, @solver, @physics, @algorithm  # Macros for defining equations and solvers
 export solve, →  # Main solve function and arrow operator
 
-# Boundary condition macro from both modules
-export @bc  # From UnicodeDSL and MinimalCFD
+# Import macros and functions from UnicodeDSL
+using .UnicodeDSL: @equation, @solver, @physics, @algorithm, @bc
+using .MathematicalCFD: solve
+
+# Re-export boundary condition macro and solve function
+export @bc
 
 # Minimal CFD exports (Ultra-concise interface)
 export read_mesh, set_bc!, solve!, PISO, SIMPLE, PIMPLE
