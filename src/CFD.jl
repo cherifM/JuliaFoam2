@@ -2,16 +2,43 @@
 module CFD
 
 # Re-export all submodules
-export CFDCore, Numerics, Physics, Solvers, Utilities
+export CFDCore, Numerics, Physics, Solvers, Utilities, FVMWorkflow, CFDTerminal
 export AMI, MovingMesh, VortexIdentification, RotorDynamics, DroneMeshGenerator, VTKOutput
 export UnicodeDSL, SmartValidation, InteractiveHelpers, SolverMonitoring
+export MathematicalPhysics, BoundaryConditions
+export SolverRegistry, SolverDSL, DeveloperTools, UserInterface
+
+# Main user interface exports
+export solve, list_solvers, solver_help, adapt_solver
+export @solver, @physics, @equation, @quick_solver
+export terminal
+
+# Solver framework exports
+export @register_solver, discover_solvers, solver_info, SolverDefinition, SolverMetadata
+export @quick_solver, @test_idea, benchmark_solvers, optimize_solver
+export SolverWizard, EquationBuilder, generate_solver_template
+export install_solver
 
 # Include all submodules
 include("Core/CFDCore.jl")
 include("Numerics/Numerics.jl")
 include("Physics/Physics.jl")
+include("Physics/MathematicalPhysics.jl")
+include("Physics/BoundaryConditions.jl")
 include("Utilities/Utilities.jl")
 include("Solvers/Solvers.jl")
+
+# Include new solver framework components
+include("Solvers/SolverRegistry.jl")
+include("Solvers/SolverDSL.jl")
+include("Solvers/DeveloperTools.jl")
+include("Solvers/UserInterface.jl")
+
+# Include workflow system
+include("Workflow/FVMWorkflow.jl")
+
+# Include terminal system
+include("Terminal/CFDTerminal.jl")
 
 # HPC optimizations will be included in Solvers module
 
@@ -40,8 +67,16 @@ include("IO/TimeStepWriter.jl")
 using .CFDCore
 using .Numerics
 using .Physics
+using .MathematicalPhysics
+using .BoundaryConditions
 using .Solvers
+using .SolverRegistry
+using .SolverDSL
+using .DeveloperTools  
+using .UserInterface
 using .Utilities
+using .FVMWorkflow
+using .CFDTerminal
 # HPC optimizations are now part of Solvers module
 using .UnicodeDSL
 using .SmartValidation
@@ -107,14 +142,25 @@ export gradient, divergence, laplacian  # Convenience functions
 
 # Enhanced Unicode DSL exports
 export D, 𝕊, Ω  # Enhanced mathematical operators (safe symbols)
-export @equation, @solver, @physics, @algorithm  # Macros for defining equations and solvers
-export solve, →  # Main solve function and arrow operator
+export →  # Arrow operator
+
+# Import key functions for top-level access
+using .Solvers: solve, list_solvers, solver_help, adapt_solver
+using .Solvers: @solver, @physics, @equation, @quick_solver
+using .CFDTerminal: start as terminal
+
+# Import solver framework functions
+using .SolverRegistry: @register_solver, discover_solvers, solver_info, SolverDefinition, SolverMetadata
+using .DeveloperTools: @test_idea, benchmark_solvers, optimize_solver
+using .DeveloperTools: SolverWizard, EquationBuilder, generate_solver_template
+using .DeveloperTools: @quick_solver as @quick_solver_dev
+using .UserInterface: install_solver
 
 # Import macros and functions from UnicodeDSL
-using .UnicodeDSL: @equation, @solver, @physics, @algorithm, @bc
-using .MathematicalCFD: solve
+using .UnicodeDSL: @algorithm, @bc
+using .MathematicalCFD: solve as solve_mathematical
 
-# Re-export boundary condition macro and solve function
+# Re-export boundary condition macro
 export @bc
 
 # Minimal CFD exports (Ultra-concise interface) - now HPC-optimized by default

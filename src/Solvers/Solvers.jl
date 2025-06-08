@@ -1,10 +1,17 @@
-# src/Solvers/Solvers.jl - Updated with LinearSolvers integration
+# src/Solvers/Solvers.jl - Updated with LinearSolvers integration and Framework
 module Solvers
 
 export AbstractSolver, AbstractLinearSolver, AbstractTimeStepper
 export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG
 export SIMPLE, PISO, PIMPLE
 export ForwardEuler, BackwardEuler, CrankNicolson, RungeKutta4
+
+# Solver framework exports - User Interface
+export solve, list_solvers, solver_help, adapt_solver
+
+# Solver framework exports - Developer Tools  
+export @solver, @physics, @equation, @fvm_workflow
+export @quick_solver, @test_idea, benchmark_solvers, optimize_solver
 
 # Parallel HPC solvers
 export ParallelPISO, ParallelSIMPLE, ParallelPIMPLE
@@ -30,6 +37,16 @@ import ..Utilities as CFDUtilities
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..Numerics
 using ..Physics
+
+# Include solver framework components
+include("SolverRegistry.jl")
+include("SolverDSL.jl")
+include("UserInterface.jl")
+include("DeveloperTools.jl")
+using .SolverRegistry: REGISTERED_SOLVERS
+using .SolverDSL: @solver, @physics, @equation
+using .UserInterface: solve, list_solvers, solver_help, adapt_solver
+using .DeveloperTools: @quick_solver, @test_idea, benchmark_solvers, optimize_solver
 
 # Include the comprehensive linear solvers
 include("linearSolvers.jl")
