@@ -325,41 +325,355 @@ function build_unstructured_mesh(points::Vector{SVector{3,Float64}},
 end
 
 function read_gmsh_mesh(filename::String)::AbstractMesh
-    println("Placeholder: read_gmsh_mesh for filename $filename. Implement Gmsh parsing.")
-    # For now, returns a dummy mesh - need proper constructor
-    error("GMSH mesh reading not implemented yet")
+    """
+    Read Gmsh mesh file (.msh format)
+    Basic implementation for version 2.2 ASCII format
+    """
+    if !isfile(filename)
+        error("Gmsh mesh file not found: $filename")
+    end
+    
+    try
+        lines = readlines(filename)
+        
+        # Parse nodes
+        nodes = Vector{SVector{3,Float64}}()
+        node_map = Dict{Int, Int}()
+        
+        # Parse elements
+        cells = Vector{Cell{Float64,3}}()
+        faces = Vector{Face{Float64,3}}()
+        
+        i = 1
+        while i <= length(lines)
+            line = strip(lines[i])
+            
+            if line == "\$Nodes"
+                i += 1
+                n_nodes = parse(Int, strip(lines[i]))
+                i += 1
+                
+                for j in 1:n_nodes
+                    parts = split(strip(lines[i]))
+                    node_id = parse(Int, parts[1])
+                    x = parse(Float64, parts[2])
+                    y = parse(Float64, parts[3])
+                    z = parse(Float64, parts[4])
+                    
+                    push!(nodes, SVector{3,Float64}(x, y, z))
+                    node_map[node_id] = length(nodes)
+                    i += 1
+                end
+                
+            elseif line == "\$Elements"
+                i += 1
+                n_elements = parse(Int, strip(lines[i]))
+                i += 1
+                
+                for j in 1:n_elements
+                    parts = split(strip(lines[i]))
+                    elem_id = parse(Int, parts[1])
+                    elem_type = parse(Int, parts[2])
+                    
+                    # Skip tag information
+                    n_tags = parse(Int, parts[3])
+                    node_start = 4 + n_tags
+                    
+                    # Extract node IDs
+                    elem_nodes = [parse(Int, parts[k]) for k in node_start:length(parts)]
+                    
+                    # Convert to 1-based indexing
+                    elem_nodes_mapped = [node_map[nid] for nid in elem_nodes]
+                    
+                    # Create cell based on element type
+                    if elem_type == 5 && length(elem_nodes_mapped) == 8  # Hexahedron
+                        # Calculate cell center and volume
+                        cell_coords = [nodes[nid] for nid in elem_nodes_mapped]
+                        center = sum(cell_coords) / length(cell_coords)
+                        volume = calculate_hex_volume_simple(cell_coords)
+                        
+                        cell = Cell{Float64,3}(
+                            length(cells) + 1,
+                            elem_nodes_mapped .- 1,  # Convert to 0-based for consistency
+                            Int[],  # Face indices - would need face generation
+                            center,
+                            volume
+                        )
+                        push!(cells, cell)
+                    end
+                    
+                    i += 1
+                end
+            else
+                i += 1
+            end
+        end
+        
+        # Create nodes with proper structure
+        mesh_nodes = [Node{Float64,3}(i-1, nodes[i], false) for i in 1:length(nodes)]
+        
+        # Create basic mesh structure
+        boundaries = Dict{String, Vector{Int}}()
+        cell_to_cell = [Int[] for _ in 1:length(cells)]
+        face_to_cell = Tuple{Int,Int}[]
+        bbox = (minimum(nodes), maximum(nodes))
+        
+        mesh = UnstructuredMesh{Float64,3}(
+            mesh_nodes,
+            faces,  # Empty for now - would need face generation
+            cells,
+            boundaries,
+            cell_to_cell,
+            face_to_cell,
+            bbox
+        )
+        
+        @info "Successfully read Gmsh mesh: $(length(cells)) cells, $(length(nodes)) nodes"
+        return mesh
+        
+    catch e
+        @warn "Failed to read Gmsh mesh: $e"
+        error("GMSH mesh reading failed: $e")
+    end
+end
+
+function calculate_hex_volume_simple(coords::Vector{SVector{3,T}}) where T
+    """
+    Simple hexahedron volume calculation
+    """
+    if length(coords) != 8
+        return 1.0  # Fallback volume
+    end
+    
+    # Simple approximation: assume rectangular hexahedron
+    dx = norm(coords[2] - coords[1])
+    dy = norm(coords[4] - coords[1])
+    dz = norm(coords[5] - coords[1])
+    
+    return dx * dy * dz
 end
 
 function mesh_to_vtk(mesh::AbstractMesh)
+    """
+    Convert mesh to VTK-compatible format for visualization
+    """
     if !HAS_WRITEVTK
-        @warn "WriteVTK not available, returning empty mesh data"
+        @warn "WriteVTK not available, returning basic mesh data"
+        # Return basic data that can still be used for simple analysis
+        if mesh isa UnstructuredMesh
+            points_vtk = hcat([node.coords for node in mesh.nodes]...)
+            cell_data = [(cell.id, cell.nodes) for cell in mesh.cells]
+            return points_vtk, cell_data
+        end
         return zeros(Float64, 3, 1), []
     end
     
-    println("Placeholder: mesh_to_vtk for mesh. Implement conversion to VTK-compatible points and cells.")
-    if mesh isa UnstructuredMesh
-        points_vtk = hcat([node.coords for node in mesh.nodes]...) # 3xN Array
+    try
+        if mesh isa UnstructuredMesh
+            # Convert points to VTK format (3×N matrix)
+            points_vtk = hcat([node.coords for node in mesh.nodes]...)
+            
+            # Convert cells to VTK format
+            vtk_cells = Vector{Tuple{Vector{Int}, Int}}()
+            
+            for cell in mesh.cells
+                # Determine VTK cell type based on number of nodes
+                n_nodes = length(cell.nodes)
+                vtk_cell_type = if n_nodes == 8
+                    12  # VTK_HEXAHEDRON
+                elseif n_nodes == 4
+                    10  # VTK_TETRA
+                elseif n_nodes == 6
+                    13  # VTK_WEDGE
+                else
+                    1   # VTK_VERTEX (fallback)
+                end
+                
+                # VTK uses 0-based indexing, adjust if needed
+                node_indices = [node_id + 1 for node_id in cell.nodes]  # Convert to 1-based for Julia
+                push!(vtk_cells, (node_indices, vtk_cell_type))
+            end
+            
+            return points_vtk, vtk_cells
+            
+        elseif mesh isa StructuredMesh
+            # Handle structured mesh
+            dims = mesh.dims
+            origin = mesh.origin
+            spacing = mesh.spacing
+            
+            # Generate structured grid points
+            points = Vector{SVector{3,Float64}}()
+            for k in 0:dims[3], j in 0:dims[2], i in 0:dims[1]
+                x = origin[1] + i * spacing[1]
+                y = origin[2] + j * spacing[2]
+                z = origin[3] + k * spacing[3]
+                push!(points, SVector{3,Float64}(x, y, z))
+            end
+            
+            points_vtk = hcat(points...)
+            
+            # Generate structured cells
+            vtk_cells = Vector{Tuple{Vector{Int}, Int}}()
+            cell_id = 1
+            for k in 0:(dims[3]-1), j in 0:(dims[2]-1), i in 0:(dims[1]-1)
+                # Calculate node indices for hexahedron
+                n0 = i + j*(dims[1]+1) + k*(dims[1]+1)*(dims[2]+1)
+                n1 = n0 + 1
+                n2 = n0 + (dims[1]+1)
+                n3 = n2 + 1
+                n4 = n0 + (dims[1]+1)*(dims[2]+1)
+                n5 = n4 + 1
+                n6 = n4 + (dims[1]+1)
+                n7 = n6 + 1
+                
+                # VTK hexahedron node ordering (1-based for Julia)
+                nodes = [n0+1, n1+1, n3+1, n2+1, n4+1, n5+1, n7+1, n6+1]
+                push!(vtk_cells, (nodes, 12))  # VTK_HEXAHEDRON
+                cell_id += 1
+            end
+            
+            return points_vtk, vtk_cells
+            
+        else
+            error("Unsupported mesh type for mesh_to_vtk: $(typeof(mesh))")
+        end
         
-        # Simplified cell conversion without WriteVTK types
-        vtk_cells = [] # Placeholder
-        return points_vtk, vtk_cells
-    elseif mesh isa StructuredMesh
-        # Structured mesh conversion is different
-        println("mesh_to_vtk for StructuredMesh not implemented yet.")
+    catch e
+        @warn "VTK conversion failed: $e"
+        # Return simplified data as fallback
+        if mesh isa UnstructuredMesh && !isempty(mesh.nodes)
+            points_vtk = hcat([node.coords for node in mesh.nodes]...)
+            cell_data = [(cell.id, cell.nodes) for cell in mesh.cells]
+            return points_vtk, cell_data
+        end
         return zeros(Float64, 3, 1), []
-    else
-        error("Unsupported mesh type for mesh_to_vtk")
     end
 end
 
 function geometric_decomposition(mesh::AbstractMesh, ndomains::Int)::Vector{AbstractMesh}
-    println("Placeholder: geometric_decomposition for mesh into $ndomains domains.")
-    return [mesh] # Returns a list containing the original mesh as a single domain
+    """
+    Simple geometric decomposition of mesh into domains
+    """
+    if ndomains <= 1
+        return [mesh]
+    end
+    
+    try
+        if mesh isa UnstructuredMesh
+            # Simple geometric decomposition by coordinate bounds
+            cells = mesh.cells
+            if isempty(cells)
+                return [mesh]
+            end
+            
+            # Find coordinate bounds
+            x_coords = [cell.center[1] for cell in cells]
+            x_min, x_max = minimum(x_coords), maximum(x_coords)
+            
+            # Divide domain geometrically
+            domains = Vector{AbstractMesh}()
+            cells_per_domain = length(cells) ÷ ndomains
+            
+            for domain_id in 1:ndomains
+                # Define domain bounds
+                x_start = x_min + (domain_id - 1) * (x_max - x_min) / ndomains
+                x_end = x_min + domain_id * (x_max - x_min) / ndomains
+                
+                # Select cells in this domain
+                domain_cells = filter(cell -> x_start <= cell.center[1] <= x_end, cells)
+                
+                if !isempty(domain_cells)
+                    # Create submesh (simplified - just change cell list)
+                    # In practice would need proper node/face management
+                    domain_mesh = UnstructuredMesh{Float64,3}(
+                        mesh.nodes,  # Shared nodes for simplicity
+                        mesh.faces,  # Shared faces for simplicity
+                        domain_cells,
+                        mesh.boundaries,
+                        mesh.cell_to_cell,
+                        mesh.face_to_cell,
+                        mesh.bbox
+                    )
+                    push!(domains, domain_mesh)
+                end
+            end
+            
+            # If no domains created, return original mesh
+            if isempty(domains)
+                return [mesh]
+            end
+            
+            @info "Geometric decomposition: $(length(domains)) domains created"
+            return domains
+            
+        else
+            @warn "Geometric decomposition not implemented for $(typeof(mesh))"
+            return [mesh]
+        end
+        
+    catch e
+        @warn "Geometric decomposition failed: $e"
+        return [mesh]
+    end
 end
 
 function graph_decomposition(mesh::AbstractMesh, ndomains::Int, method::Symbol)::Vector{AbstractMesh}
-    println("Placeholder: graph_decomposition for mesh into $ndomains domains using $method.")
-    return [mesh] # Returns a list containing the original mesh
+    """
+    Graph-based mesh decomposition (simplified implementation)
+    """
+    if ndomains <= 1
+        return [mesh]
+    end
+    
+    @info "Graph decomposition using $method method (simplified implementation)"
+    
+    try
+        if mesh isa UnstructuredMesh
+            # Simple graph partitioning based on connectivity
+            cells = mesh.cells
+            if isempty(cells)
+                return [mesh]
+            end
+            
+            # Create simple partitioning based on cell connectivity
+            # This is a simplified version - real implementation would use METIS/SCOTCH
+            n_cells = length(cells)
+            cells_per_domain = n_cells ÷ ndomains
+            
+            domains = Vector{AbstractMesh}()
+            
+            for domain_id in 1:ndomains
+                start_idx = (domain_id - 1) * cells_per_domain + 1
+                end_idx = domain_id == ndomains ? n_cells : domain_id * cells_per_domain
+                
+                domain_cells = cells[start_idx:end_idx]
+                
+                # Create domain mesh (simplified)
+                domain_mesh = UnstructuredMesh{Float64,3}(
+                    mesh.nodes,  # Shared nodes for simplicity
+                    mesh.faces,  # Shared faces for simplicity
+                    domain_cells,
+                    mesh.boundaries,
+                    mesh.cell_to_cell,
+                    mesh.face_to_cell,
+                    mesh.bbox
+                )
+                push!(domains, domain_mesh)
+            end
+            
+            @info "Graph decomposition ($method): $(length(domains)) domains created"
+            return domains
+            
+        else
+            @warn "Graph decomposition not implemented for $(typeof(mesh))"
+            return [mesh]
+        end
+        
+    catch e
+        @warn "Graph decomposition failed: $e"
+        return [mesh]
+    end
 end
 # --- End Placeholder functions ---
 

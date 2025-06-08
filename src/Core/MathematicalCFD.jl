@@ -1043,4 +1043,95 @@ function create_solver_from_type(solver_type, mesh)
     return solver_type
 end
 
+# ============================================================================
+# Mesh Creation Functions - Real Implementations
+# ============================================================================
+
+"""
+    structured_mesh(dims::Tuple{Int,Int,Int}; origin=(0.0,0.0,0.0), lengths=(1.0,1.0,1.0))
+
+Create a structured mesh using BlockMesh functionality.
+"""
+function structured_mesh(dims::NTuple{3,Int}; origin=(0.0,0.0,0.0), lengths=(1.0,1.0,1.0))
+    nx, ny, nz = dims
+    
+    try
+        # Use BlockMesh to create the structured mesh
+        # Access via parent module structure
+        if isdefined(Main, :CFD) && isdefined(Main.CFD, :Utilities) && isdefined(Main.CFD.Utilities, :BlockMesh)
+            block_dict = Main.CFD.Utilities.BlockMesh.create_unit_cube_dict(nx, ny, nz)
+            mesh = Main.CFD.Utilities.BlockMesh.generate_mesh(block_dict)
+            
+            @info "Created structured mesh: $(nx)×$(ny)×$(nz) = $(nx*ny*nz) cells"
+            return mesh
+        elseif isdefined(@__MODULE__, :Utilities) && hasfield(typeof(Utilities), :BlockMesh)
+            # Try via relative module access
+            block_dict = Utilities.BlockMesh.create_unit_cube_dict(nx, ny, nz)
+            mesh = Utilities.BlockMesh.generate_mesh(block_dict)
+            
+            @info "Created structured mesh: $(nx)×$(ny)×$(nz) = $(nx*ny*nz) cells"
+            return mesh
+        else
+            error("BlockMesh functionality not available")
+        end
+    catch e
+        error("Failed to create structured mesh: $e")
+    end
+end
+
+"""
+    structured_mesh(dims::Tuple{Int,Int}; origin=(0.0,0.0), lengths=(1.0,1.0))
+
+Create a 2D structured mesh (defaults to 1 cell in z-direction).
+"""
+function structured_mesh(dims::NTuple{2,Int}; origin=(0.0,0.0), lengths=(1.0,1.0))
+    nx, ny = dims
+    return structured_mesh((nx, ny, 1); origin=(origin[1], origin[2], 0.0), lengths=(lengths[1], lengths[2], 0.1))
+end
+
+"""
+    unstructured_mesh(file_path::String; format=:auto)
+
+Create an unstructured mesh by reading from file.
+"""
+function unstructured_mesh(file_path::String; format=:auto)
+    if !isfile(file_path)
+        error("Mesh file not found: $file_path")
+    end
+    
+    # Determine format from file extension if auto
+    if format == :auto
+        ext = lowercase(splitext(file_path)[2])
+        if ext == ".msh"
+            format = :gmsh
+        elseif ext in [".foam", ".case"]
+            format = :openfoam
+        else
+            error("Unknown mesh file format: $ext")
+        end
+    end
+    
+    try
+        if format == :gmsh
+            if isdefined(Main, :CFD) && isdefined(Main.CFD, :Utilities)
+                return Main.CFD.Utilities.read_gmsh_mesh(file_path)
+            else
+                return Utilities.read_gmsh_mesh(file_path)
+            end
+        elseif format == :openfoam
+            if isdefined(Main, :CFD) && isdefined(Main.CFD, :Utilities)
+                return Main.CFD.Utilities.read_openfoam_mesh(dirname(file_path))
+            else
+                return Utilities.read_openfoam_mesh(dirname(file_path))
+            end
+        else
+            error("Unsupported mesh format: $format")
+        end
+    catch e
+        error("Failed to read unstructured mesh: $e")
+    end
+end
+
+# Note: unstructured_mesh(case_dir::String) is already defined above with format parameter
+
 end # module MathematicalCFD

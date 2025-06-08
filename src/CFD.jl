@@ -21,6 +21,8 @@ include("Core/SmartValidation.jl")
 include("Core/InteractiveHelpers.jl")
 include("Core/MinimalCFD.jl")
 include("Core/MathematicalCFD.jl")
+include("Core/DomainSpecificOptimizations.jl")
+include("Core/OpenFOAMIntegration.jl")
 # Default HPC behavior implemented inline below
 
 # Include drone simulation modules
@@ -46,6 +48,8 @@ using .SmartValidation
 using .InteractiveHelpers
 using .MinimalCFD
 using .MathematicalCFD
+using .DomainSpecificOptimizations
+using .OpenFOAMIntegration
 
 # Default HPC-optimized solver behavior will be handled inline
 using .AMI
@@ -149,6 +153,23 @@ export benchmark_gpu_performance
 # HPC optimization exports (now default)
 export HPCOptimizedPISO, HPCPerformanceMonitor, OptimizedCFDSolver
 export run_hpc_benchmarks, setup_hpc_environment, analyze_hpc_performance
+
+# Domain-specific optimization exports
+export optimize_for_mesh!, optimize_matrix_assembly!, optimize_boundary_application!
+export StructuredMeshOptimizer, UnstructuredMeshOptimizer, SparsityPatternOptimizer
+export TimeSteppingOptimizer, BoundaryConditionOptimizer
+export @optimize_cfd, detect_mesh_structure, analyze_sparsity_pattern
+
+# OpenFOAM-style ecosystem exports
+export fvc, fvm, Dictionary, RunTimeSelectionTable, OpenFOAMCase
+export setupCase, writeFields, readFields, createMesh, createFields
+export Forces, Residuals, execute!
+export add_to_table!, create_from_table
+
+# Re-export from OpenFOAMIntegration module
+using .OpenFOAMIntegration: fvc, fvm, Dictionary, RunTimeSelectionTable, OpenFOAMCase
+using .OpenFOAMIntegration: setupCase, writeFields, readFields, createMesh, createFields
+using .OpenFOAMIntegration: Forces, Residuals, execute!, add_to_table!, create_from_table
 
 # ============================================================================
 # Default HPC-Optimized Solver Constructors
