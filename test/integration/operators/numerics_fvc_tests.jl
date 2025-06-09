@@ -2,13 +2,15 @@ using Test
 using CFD         # To bring CFD into scope
 using CFD.CFDCore   # For AbstractMesh, ScalarField, VectorField etc.
 using CFD.Numerics # For scheme types like GaussGradient
-using CFD.Numerics.fvc # To access functions like grad, div
 using CFD.Utilities   # For MeshReader
 
 # It's often helpful to have using LinearAlgebra for norm, dot, etc. in tests
 using LinearAlgebra
 # And StaticArrays if your fields use them
 using StaticArrays
+
+# Import the fvc module explicitly
+const fvc = CFD.Numerics.fvc
 
 # Import Unicode operators for enhanced mathematical notation
 using CFD: ∇, Δ, ∂, φ, ρ, scalarField, vectorField

@@ -8,6 +8,9 @@ using CFD.Utilities
 using StaticArrays
 using LinearAlgebra
 
+# Import the fvm module for FvMatrix type
+const fvm = CFD.Numerics.fvm
+
 @testset "Integration Tests" begin
     
     @testset "Complete RANS Workflow" begin
@@ -119,8 +122,8 @@ using LinearAlgebra
         k_matrix = k_equation(ke_model, U, k, ε, νt, dt)
         ε_matrix = epsilon_equation(ke_model, U, k, ε, νt, dt)
         
-        @test typeof(k_matrix) == CFD.Numerics.fvm.FvMatrix{Float64}
-        @test typeof(ε_matrix) == CFD.Numerics.fvm.FvMatrix{Float64}
+        @test typeof(k_matrix) == fvm.FvMatrix{Float64}
+        @test typeof(ε_matrix) == fvm.FvMatrix{Float64}
         @test size(k_matrix.A) == (num_cells, num_cells)
         @test size(ε_matrix.A) == (num_cells, num_cells)
         

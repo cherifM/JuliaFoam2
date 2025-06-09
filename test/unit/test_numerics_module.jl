@@ -7,6 +7,10 @@ using StaticArrays
 using SparseArrays
 using LinearAlgebra
 
+# Import the fvm and fvc modules explicitly
+const fvm = CFD.Numerics.fvm
+const fvc = CFD.Numerics.fvc
+
 @testset "Numerics Tests" begin
     
     # Create a simple test mesh

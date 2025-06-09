@@ -3,6 +3,11 @@
 # ============================================================================
 
 # Import required modules
+using CFD
+using CFD.CFDCore
+using CFD.Utilities
+using CFD.Numerics
+using CFD.Solvers
 using LinearAlgebra
 using Printf
 
@@ -86,8 +91,8 @@ function test_unsteady_diffusion()
         b = b_time - b_diff
         
         # Solve
-        solver = CFD.Solvers.PCG(tol=1e-10, verbose=false)
-        result = CFD.Solvers.solve(solver, A, b)
+        solver = CFD.Solvers.LinearSolvers.PCG(tol=1e-10, verbose=false)
+        result = CFD.Solvers.LinearSolvers.solve(solver, A, b)
         T.data .= result.x
         
         t += dt

@@ -9,6 +9,7 @@ export solve, list_solvers, solver_help, install_solver, adapt_solver
 
 using ..SolverRegistry
 using ..SolverDSL
+using ..SolverRegistry: REGISTERED_SOLVERS
 
 # ============================================================================
 # SIMPLE USER INTERFACE - No complexity exposed

@@ -2,7 +2,7 @@ using Test
 using CFD
 
 # Load test configuration
-include("test_config.jl")
+include("unit/test_config.jl")
 
 # Main test runner for CFD.jl with organized structure
 @testset "CFD.jl Test Suite" begin
@@ -31,6 +31,21 @@ include("test_config.jl")
         
         @testset "Missing Functions Tests" begin
             include("unit/test_missing_functions.jl")
+        end
+    end
+    
+    # Framework Tests
+    @testset "Framework Tests" begin
+        @testset "CFD Components" begin
+            include("framework/test_cfd_components.jl")
+        end
+        
+        @testset "Complete Framework" begin
+            include("framework/test_complete_framework.jl")
+        end
+        
+        @testset "Solver Framework" begin
+            include("framework/test_solver_framework.jl")
         end
     end
     
@@ -74,19 +89,19 @@ include("test_config.jl")
             @info "Running HPC framework validation tests..."
             
             @testset "HPC Quick Tests" begin
-                include("../test_hpc_quick.jl")
+                include("hpc/test_hpc_quick.jl")
             end
             
             @testset "HPC SIMPLE Solver" begin
-                include("../test_hpc_simple_solver.jl")
+                include("hpc/test_hpc_simple_solver.jl")
             end
             
             @testset "Numerical Accuracy Validation" begin
-                include("../test_numerical_accuracy_validation.jl")
+                include("numerical/test_numerical_accuracy_validation.jl")
             end
             
             @testset "Parallel Scaling Tests" begin
-                include("../test_parallel_scaling_larger_problems.jl")
+                include("performance/test_parallel_scaling_larger_problems.jl")
             end
         end
     end

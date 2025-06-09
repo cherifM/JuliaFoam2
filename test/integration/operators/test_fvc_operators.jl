@@ -7,6 +7,9 @@ using CFD
 using LinearAlgebra  # For norm function
 using StaticArrays   # For SVector
 
+# Import the fvc module explicitly
+const fvc = CFD.Numerics.fvc
+
 println("=== Testing FVC Operators ===")
 
 # Create mesh

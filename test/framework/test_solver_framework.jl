@@ -4,6 +4,7 @@
 """
 
 using CFD
+using CFD.UnicodeDSL: @solver, @physics, @algorithm, @bc
 using Test
 
 @testset "Solver Framework Tests" begin

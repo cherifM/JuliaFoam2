@@ -6,6 +6,7 @@
 """
 
 using CFD
+using CFD.UnicodeDSL: @solver, @physics, @algorithm, @bc
 using Test
 
 @testset "Complete Framework Integration" begin

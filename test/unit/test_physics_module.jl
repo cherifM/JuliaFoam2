@@ -6,6 +6,9 @@ using CFD.Physics
 using StaticArrays
 using LinearAlgebra
 
+# Import the fvm module for FvMatrix type
+const fvm = CFD.Numerics.fvm
+
 @testset "Physics Tests" begin
     
     # Create test mesh
@@ -183,7 +186,7 @@ using LinearAlgebra
         @test length(U_matrices) == 3  # One matrix per velocity component
         
         for comp in 1:3
-            @test typeof(U_matrices[comp]) == CFD.Numerics.fvm.FvMatrix{Float64}
+            @test typeof(U_matrices[comp]) == fvm.FvMatrix{Float64}
             @test size(U_matrices[comp].A) == (1, 1)
         end
         
@@ -193,7 +196,7 @@ using LinearAlgebra
         
         # Effective viscosity should be higher with turbulence
         for comp in 1:3
-            @test typeof(U_matrices_turb[comp]) == CFD.Numerics.fvm.FvMatrix{Float64}
+            @test typeof(U_matrices_turb[comp]) == fvm.FvMatrix{Float64}
         end
     end
     

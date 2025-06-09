@@ -8,22 +8,23 @@ println("=== CFD.jl Installation Test ===\n")
 println("1. Testing CFD.jl loading...")
 try
     using CFD
+    using CFD.UnicodeDSL: @solver, @physics, @algorithm, @bc, solve
     println("✅ CFD.jl loaded successfully")
 catch e
     println("❌ Failed to load CFD.jl: $e")
     exit(1)
 end
 
-# Test 2: Physics definition
-println("\n2. Testing @physics macro...")
+# Test 2: Solver definition
+println("\n2. Testing @solver macro...")
 try
-    @physics TestPhysics begin
-        @equation momentum (∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮)
-        @equation continuity (∇⋅𝐮 = 0)
+    @solver TestSolver begin
+        @physics IncompressibleFlow
+        @algorithm PISO(correctors=2)
     end
-    println("✅ @physics macro works")
+    println("✅ @solver macro works")
 catch e
-    println("❌ @physics macro failed: $e")
+    println("❌ @solver macro failed: $e")
 end
 
 # Test 3: Boundary conditions

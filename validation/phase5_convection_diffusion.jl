@@ -6,7 +6,14 @@
 Test 5.1: 1D Convection-Diffusion
 Test combined convection and diffusion with analytical solution
 """
-# Import scientific_notation function
+# Import required modules
+using CFD
+using CFD.CFDCore
+using CFD.Utilities
+using CFD.Numerics
+using CFD.Solvers
+using LinearAlgebra
+using StaticArrays
 using Printf
 
 function scientific_notation(x)
@@ -80,8 +87,8 @@ function test_convection_diffusion_1d()
         b = conv_matrix.b - diff_matrix.b
         
         # Solve
-        solver = CFD.Solvers.BiCGSTAB(tol=1e-10)
-        result = CFD.Solvers.solve(solver, A, b)
+        solver = CFD.Solvers.LinearSolvers.BiCGSTAB(tol=1e-10)
+        result = CFD.Solvers.LinearSolvers.solve(solver, A, b)
         
         test_results["conv_diff_$(case.name)_converged"] = result.converged
         

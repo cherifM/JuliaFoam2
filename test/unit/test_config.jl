@@ -7,7 +7,7 @@ const TEST_GPU = get(ENV, "CFD_TEST_GPU", "false") == "true"
 const TEST_BENCHMARKS = get(ENV, "CFD_TEST_BENCHMARKS", "false") == "true"
 
 # Test data paths
-const TEST_FIXTURES_DIR = joinpath(@__DIR__, "fixtures")
+const TEST_FIXTURES_DIR = joinpath(dirname(@__DIR__), "fixtures")
 const TEST_MESH_2D_SIMPLE = joinpath(TEST_FIXTURES_DIR, "test_2d_empty")
 const TEST_MESH_2D_COMPARISON = joinpath(TEST_FIXTURES_DIR, "test_2d_comparison")
 const TEST_MESH_3D_COMPARISON = joinpath(TEST_FIXTURES_DIR, "test_3d_comparison")

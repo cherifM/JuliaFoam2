@@ -9,6 +9,8 @@ using CFD.CFDCore
 using CFD.MovingMesh
 using CFD.AMI
 using CFD.Physics
+using CFD.RotorDynamics
+using CFD.Utilities
 using LinearAlgebra
 using StaticArrays
 using Test
@@ -32,7 +34,7 @@ function test_rigid_body_motion()
         
         # Apply translation
         translation = SVector(1.0, 0.5, -0.3)
-        Mesh.translate_mesh!(mesh, translation)
+        MovingMesh.translate_mesh!(mesh, translation)
         
         # Check translation
         translation_correct = true
@@ -64,7 +66,7 @@ function test_rigid_body_motion()
         axis = SVector(0.0, 0.0, 1.0)
         origin = SVector(0.5, 0.5, 0.5)  # Center of unit cube
         
-        Mesh.rotate_mesh!(mesh, angle, axis, origin)
+        MovingMesh.rotate_mesh!(mesh, angle, axis, origin)
         
         # Check that distances from rotation axis are preserved
         rotation_correct = true
@@ -117,7 +119,7 @@ function test_ami_interface()
         ]
         
         # Calculate AMI weights
-        weights = Mesh.calculate_ami_weights(source_patch, target_patch)
+        weights = AMI.calculate_ami_weights(source_patch, target_patch)
         
         # Check weight conservation
         weight_sum_correct = true
@@ -145,7 +147,7 @@ function test_ami_interface()
         source_values = [1.0, 2.0]
         
         # Interpolate to target
-        target_values = Mesh.ami_interpolate(source_values, weights)
+        target_values = AMI.ami_interpolate(source_values, weights)
         
         # Check interpolation (should be average due to overlap)
         expected_values = [1.5, 1.5]  # Due to 50% overlap
@@ -183,13 +185,14 @@ function test_rotor_dynamics()
         chord = 0.1
         
         # Create rotor
-        rotor = Physics.RotorDynamics.Rotor(
-            center = SVector(0.0, 0.0, 0.0),
+        rotor = RotorDynamics.RotorConfiguration(
+            position = SVector(0.0, 0.0, 0.0),
             axis = SVector(0.0, 0.0, 1.0),
             radius = radius,
             omega = omega,
-            num_blades = num_blades,
-            chord = chord
+            nBlades = num_blades,
+            collective = 0.1,
+            cellZone = "rotor"
         )
         
         # Calculate forces at a blade element
@@ -270,7 +273,7 @@ function test_mesh_deformation()
         end
         
         # Apply Laplacian smoothing
-        Mesh.laplacian_smooth!(mesh, boundary_displacement, iterations=10)
+        MovingMesh.laplacian_smooth!(mesh, boundary_displacement, iterations=10)
         
         # Check that internal nodes moved smoothly
         smoothing_correct = true
