@@ -13,6 +13,9 @@ export solve, list_solvers, solver_help, adapt_solver
 export @solver, @physics, @equation, @quick_solver
 export terminal
 
+# Additional convenience exports
+export available_solvers, suggest_solver
+
 # Solver framework exports
 export @register_solver, discover_solvers, solver_info, SolverDefinition, SolverMetadata
 export @quick_solver, @test_idea, benchmark_solvers, optimize_solver
@@ -160,8 +163,8 @@ using .UserInterface: install_solver
 using .UnicodeDSL: @algorithm, @bc
 using .MathematicalCFD: solve as solve_mathematical
 
-# Re-export boundary condition macro
-export @bc
+# Re-export boundary condition macro and DSL macros
+export @bc, @solver, @physics, @equation, @algorithm
 
 # Minimal CFD exports (Ultra-concise interface) - now HPC-optimized by default
 export read_mesh, set_bc!, solve!, PISO, SIMPLE, PIMPLE
@@ -295,5 +298,36 @@ end
 
 # Export the new default constructors
 export default_solver, create_solver
+
+# ============================================================================
+# Additional Convenience Functions
+# ============================================================================
+
+"""
+    available_solvers()
+    
+Alias for list_solvers() - shows all available CFD solvers.
+"""
+const available_solvers = list_solvers
+
+"""
+    suggest_solver(description::String)
+    
+Suggest the best solver based on a problem description.
+
+# Examples
+```julia
+suggest_solver("incompressible turbulent flow around airfoil")
+suggest_solver("multiphase flow with free surface")
+suggest_solver("heat transfer in cavity")
+```
+"""
+function suggest_solver(description::String)
+    return SolverRegistry.suggest_solver(description)
+end
+
+# Development submodule - loaded last to avoid circular references
+# TODO: Fix circular reference issue and re-enable
+# include("Development.jl")
 
 end # module CFD

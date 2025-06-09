@@ -78,8 +78,9 @@ macro solver(name, block)
             builder.algorithm
         )
         
-        # Register solver
-        SolverRegistry.@register_solver $(QuoteNode(name)) solver_def
+        # Register solver - comment out for now to avoid circular dependencies
+        # Will be registered manually after module loading
+        println("✅ Solver $name defined successfully")
         
         solver_module
     end
