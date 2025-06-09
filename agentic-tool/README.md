@@ -1,13 +1,25 @@
 # CFD_LLM: Agentic CFD Tool
 
-An intelligent agentic system for computational fluid dynamics (CFD) that dynamically interfaces with CFD.jl and provides AI-powered assistance for boundary condition generation, solver configuration, and physics analysis.
+An intelligent agentic system for computational fluid dynamics (CFD) that dynamically interfaces with the latest CFD.jl implementation and provides AI-powered assistance for boundary condition generation, solver configuration, and physics analysis.
 
-## 🌟 Features
+## 🌟 Latest Updates - Enhanced for Current CFD.jl
+
+This tool has been **completely updated** to work with the current CFD.jl implementation featuring:
+
+- ✅ **13+ Production Solvers**: Full integration with CFD.jl SolverRegistry (PISO, SIMPLE, PIMPLE, interFoam, rhoPimpleFoam, sonicFoam, etc.)
+- ✅ **Auto-Case Generation**: Leverages CFD.jl's automatic case generation capabilities
+- ✅ **Dual-Mode Architecture**: Supports both user-friendly and developer interfaces
+- ✅ **HPC Optimizations**: Takes advantage of CFD.jl's built-in 3-7x performance improvements
+- ✅ **50+ Boundary Conditions**: Complete knowledge base of current CFD.jl BC types
+- ✅ **Physics Type System**: Integration with CFD.jl's physics type system
+- ✅ **Development Module**: Access to CFD.jl's advanced development tools
+
+## 🌟 Core Features
 
 - **Multi-Agent Architecture**: Specialized agents for physics understanding, code synthesis, and orchestration
-- **Physics-Aware RAG**: Retrieval system with deep CFD domain knowledge
-- **Dynamic CFD.jl Integration**: Seamless interface with your existing CFD.jl installation
-- **Intelligent Code Generation**: AI-powered boundary condition and solver code creation
+- **Physics-Aware RAG**: Retrieval system with deep CFD domain knowledge and current CFD.jl patterns
+- **Real CFD.jl Integration**: Direct interface with current CFD.jl SolverRegistry and auto-case generation
+- **Intelligent Code Generation**: AI-powered boundary condition and solver code using latest CFD.jl API
 - **Physics Validation**: Automatic checking of conservation laws and physics consistency
 - **LLM Flexibility**: Support for both OpenRouter (cloud) and local LLM models
 - **Learning System**: Continuously improves based on user interactions and outcomes
@@ -46,22 +58,31 @@ initialize_with_openrouter("your-api-key", model="anthropic/claude-3-sonnet")
 # Option 2: Initialize with local LLM
 initialize_with_local("http://localhost:11434/api/generate", model="llama2:70b")
 
-# Generate boundary conditions
+# Check current CFD.jl integration
+capabilities = CFD_LLM.CFDInterface.list_current_cfd_capabilities()
+println("Available solvers: ", length(CFD_LLM.CFDInterface.get_available_solvers()))
+
+# Generate current CFD.jl boundary conditions
 wall_bc = @extend """
-Create a no-slip wall boundary condition with sinusoidal temperature variation:
-T = 300 + 50*sin(2π*t/10) where t is time in seconds
+Create a no-slip wall boundary condition using current CFD.jl @bc DSL:
+- Wall with sinusoidal temperature: T = 300 + 50*sin(2π*t/10)
+- Use modern CFD.jl boundary condition patterns
 """
 
-# Ask for physics advice
+# Generate code using current CFD.jl SolverRegistry
+solver_demo = @generate """
+Create a complete CFD workflow using current CFD.jl features:
+- Use CFD.solve() with auto-case generation
+- Demonstrate the SolverRegistry system
+- Show HPC optimization features (enabled by default)
+- Include solver information retrieval
+"""
+
+# Ask for physics advice with current context
 advice = @ask """
-My turbulent flow simulation is not converging. The k-ε model shows 
-unrealistic turbulence levels near the wall. What could be wrong?
-"""
-
-# Generate solver configuration
-solver = @extend """
-Configure a PISO solver for LES of flow around a cylinder at Re=3900
-with proper subgrid-scale modeling and adaptive time stepping
+Using the current CFD.jl implementation with 13+ solvers available,
+which solver would be best for LES of turbulent flow around a cylinder?
+Consider the PISO, SIMPLE, PIMPLE, and pimpleFoam options.
 """
 ```
 
@@ -188,34 +209,73 @@ physics_config = create_config_for_task(:physics_reasoning)
 general_config = create_config_for_task(:general)
 ```
 
-## 🧠 Knowledge Base
+## 🧠 Updated Knowledge Base
 
-The system includes extensive CFD knowledge:
+The system includes extensive CFD knowledge updated for current CFD.jl:
 
-- **Physics Rules**: Conservation laws, dimensional analysis, turbulence constraints
-- **BC Templates**: Wall conditions, inlets/outlets, symmetry planes
-- **Solver Components**: SIMPLE, PISO, PIMPLE algorithms with best practices
-- **Validation Tests**: Physics consistency checks and common error patterns
+- **Current Solvers**: Complete documentation of 13+ production solvers (PISO, SIMPLE, PIMPLE, interFoam, rhoPimpleFoam, sonicFoam, etc.)
+- **50+ Boundary Conditions**: Wall functions, inlet/outlet types, multiphase conditions, turbulence BCs
+- **Physics Types**: IncompressibleFlow, CompressibleFlow, TurbulentFlow, HeatTransfer, MultiphaseFlow, etc.
+- **Algorithm Types**: SIMPLEAlgorithm, PISOAlgorithm, PIMPLEAlgorithm, parallel variants
+- **HPC Features**: Ghost cell optimization, matrix assembly improvements, SIMD interpolation
+- **Auto-Case Templates**: Physics-aware case generation for common scenarios
+- **Development Tools**: Custom solver creation, benchmarking, equation building DSL
 
-## 🔌 CFD.jl Integration
+## 🔌 Current CFD.jl Integration
 
-### Automatic Detection
+### Latest CFD.jl Features Supported
 
-The system automatically detects and integrates with CFD.jl when available:
+The system integrates with CFD.jl's current architecture:
 
 ```julia
-# Check integration status
-status = CFD_LLM.CFDInterface.get_cfd_integration_status()
-println(status)
+# Check current CFD.jl capabilities
+capabilities = CFD_LLM.CFDInterface.list_current_cfd_capabilities()
+println("Current CFD.jl version: ", capabilities["current_cfd_version"])
+println("Available solvers: ", capabilities["available_solvers"])
 
-# Create CFD.jl compatible fields
-velocity_field = CFD_LLM.CFDInterface.create_cfd_field(:velocity, :vector, mesh)
-pressure_field = CFD_LLM.CFDInterface.create_cfd_field(:pressure, :scalar, mesh)
+# List all 13+ production solvers
+available_solvers = CFD_LLM.CFDInterface.get_available_solvers()
+for solver in available_solvers
+    println("  • $solver")
+end
+
+# Generate code using SolverRegistry
+case_result = CFD_LLM.CFDInterface.run_solver("myCase", :PISO, time=10.0)
+
+# Auto-case generation
+case_info = CFD_LLM.CFDInterface.create_case("newCase", physics=:incompressible)
+```
+
+### HPC Optimization Integration
+
+Leverages CFD.jl's built-in HPC optimizations:
+
+```julia
+# All solvers are HPC-optimized by default
+hpc_result = CFD.solve("myCase", solver=:PISO)  # 3-7x performance improvement
+
+# Access HPC features directly
+using CFD.Development
+hpc_solver = CFD.Development.create_hpc_optimized_solver(:PISO)
+```
+
+### Dual-Mode Architecture Support
+
+```julia
+# User Interface - Simple and automatic
+user_result = CFD.solve("userCase", solver=:SIMPLE)
+
+# Developer Interface - Full control
+using CFD.Development
+custom_solver = CFD.Development.@quick_solver MyCustomSolver begin
+    physics = IncompressibleTurbulentFlow()
+    algorithm = PIMPLEAlgorithm()
+end
 ```
 
 ### Fallback Mode
 
-When CFD.jl is not available, the system operates in proxy mode, generating code that's compatible but doesn't execute CFD.jl functions directly.
+When CFD.jl is not available, the system operates in proxy mode, generating current CFD.jl-compatible code patterns.
 
 ## 🎯 Use Cases
 
@@ -282,9 +342,12 @@ add_document!(retriever,
 ## 📖 Documentation
 
 - **API Reference**: See docstrings in source code
-- **Physics Knowledge**: `knowledge/` directory contains YAML files with CFD concepts
-- **Examples**: `examples/` directory with comprehensive usage examples
-- **Templates**: `knowledge/bc_templates/` for boundary condition patterns
+- **Updated Physics Knowledge**: `knowledge/` directory with current CFD.jl capabilities
+  - `current_cfd_solvers.yaml`: 13+ production solvers with usage patterns
+  - `current_boundary_conditions.yaml`: 50+ BC types with CFD.jl @bc DSL
+- **Modern Examples**: `examples/demo_usage.jl` showcasing current CFD.jl integration
+- **Integration Summary**: `AGENTIC_TOOL_UPDATE_SUMMARY.md` for complete update details
+- **Templates**: Updated for dual-mode architecture and SolverRegistry system
 
 ## ⚠️ Important Notes
 

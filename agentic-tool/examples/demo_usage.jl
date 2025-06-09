@@ -1,4 +1,6 @@
-# Demo Usage Examples for CFD_LLM Agentic Tool
+# Demo Usage Examples for CFD_LLM Agentic Tool - Updated for Current CFD.jl
+# This demo showcases integration with the latest CFD.jl implementation
+# featuring 13+ production solvers, auto-case generation, and dual-mode architecture
 
 using CFD_LLM
 
@@ -124,104 +126,134 @@ function example_physics_analysis()
     println(troubleshooting.content)
 end
 
-# Example 6: Code generation and optimization
-function example_code_generation()
-    println("\n=== Example 6: Code Generation ===")
+# Example 6: Current CFD.jl Integration Examples
+function example_current_cfd_integration()
+    println("\n=== Example 6: Current CFD.jl Integration ===")
     
-    # Generate custom post-processing code
-    postprocess_code = @generate """
-    Create a function to calculate and plot pressure coefficient distribution
-    on an airfoil surface. Include:
-    - Cp calculation: (p - p_inf) / (0.5 * rho * U_inf^2)
-    - Integration with CFD.jl field data
-    - Plotting with proper labels and formatting
-    - Export to CSV format
+    # Generate code using current CFD.jl SolverRegistry
+    solver_registry_code = @generate """
+    Create a function that demonstrates the current CFD.jl SolverRegistry system:
+    - List all 13+ available production solvers
+    - Show solver information for key solvers (PISO, SIMPLE, interFoam)
+    - Demonstrate auto-case generation
+    - Run a simple incompressible flow simulation
+    Use the latest CFD.jl API with CFD.solve(), CFD.list_solvers(), etc.
     """
     
-    println("Generated Post-processing Code:")
-    if postprocess_code.generated_code !== nothing
-        println(postprocess_code.generated_code)
+    println("Generated Current CFD.jl Code:")
+    if solver_registry_code.generated_code !== nothing
+        println(solver_registry_code.generated_code)
     else
-        println(postprocess_code.content)
+        println(solver_registry_code.content)
     end
     
-    # Generate mesh quality assessment
-    mesh_quality = @generate """
-    Create a mesh quality assessment function that checks:
-    - Aspect ratio distribution
-    - Orthogonality angles
-    - Volume ratio between neighboring cells
-    - Y+ values near walls
-    Return a comprehensive quality report
+    # Generate HPC-optimized simulation code
+    hpc_code = @generate """
+    Create an HPC-optimized CFD workflow using current CFD.jl features:
+    - Use default HPC optimizations (enabled by default)
+    - Demonstrate parallel execution
+    - Show performance monitoring
+    - Include ghost cell optimization and matrix assembly improvements
+    Target: 3-7x performance improvement over standard solvers
     """
     
-    println("\nGenerated Mesh Quality Code:")
-    if mesh_quality.generated_code !== nothing
-        println(mesh_quality.generated_code)
+    println("\nGenerated HPC-Optimized Code:")
+    if hpc_code.generated_code !== nothing
+        println(hpc_code.generated_code)
     else
-        println(mesh_quality.content)
+        println(hpc_code.content)
     end
 end
 
-# Example 7: Advanced CFD workflows
-function example_advanced_workflows()
-    println("\n=== Example 7: Advanced Workflows ===")
+# Example 7: Current CFD.jl Advanced Features
+function example_current_advanced_features()
+    println("\n=== Example 7: Current CFD.jl Advanced Features ===")
     
-    # Multiphase flow setup
-    multiphase = @extend """
-    Set up a Volume of Fluid (VOF) simulation for dam break analysis:
-    - Two phases: water and air
-    - Surface tension effects included
-    - Proper interface capturing
-    - Boundary conditions for walls and atmosphere
-    - Time-dependent simulation setup
+    # Dual-mode architecture demonstration
+    dual_mode_demo = @generate """
+    Demonstrate CFD.jl's dual-mode architecture:
+    
+    USER MODE (Simple Interface):
+    - Show how to run simulations with just CFD.solve()
+    - Demonstrate auto-case generation
+    - Use built-in solvers from SolverRegistry
+    
+    DEVELOPER MODE (Full Control):
+    - Use CFD.Development module
+    - Create custom solvers with @quick_solver
+    - Register new solvers with @register_solver
+    - Access solver benchmarking tools
+    
+    Include examples of both modes working with the same case.
     """
     
-    println("Multiphase Flow Setup:")
-    println(multiphase.content)
+    println("Dual-Mode Architecture Demo:")
+    if dual_mode_demo.generated_code !== nothing
+        println(dual_mode_demo.generated_code)
+    else
+        println(dual_mode_demo.content)
+    end
     
-    # Optimization workflow
-    optimization = @ask """
-    I want to optimize an airfoil shape for maximum lift-to-drag ratio at 
-    cruise conditions. What CFD-based optimization approach would you recommend?
-    Include mesh morphing, objective functions, and constraint handling.
+    # Multiphase with current interFoam
+    multiphase_current = @generate """
+    Set up a multiphase simulation using current CFD.jl interFoam solver:
+    - Use CFD.solve() with solver=:interFoam
+    - Leverage auto-case generation for VOF setup
+    - Include interPhaseChangeFoam for phase change
+    - Show how CFD.jl handles multiphase physics automatically
+    - Demonstrate the 13+ solver ecosystem
     """
     
-    println("\nOptimization Workflow:")
-    println(optimization.content)
+    println("\nCurrent Multiphase Implementation:")
+    if multiphase_current.generated_code !== nothing
+        println(multiphase_current.generated_code)
+    else
+        println(multiphase_current.content)
+    end
 end
 
-# Example 8: Integration with CFD.jl
-function example_cfd_integration()
-    println("\n=== Example 8: CFD.jl Integration ===")
+# Example 8: Real CFD.jl Integration Testing
+function example_real_cfd_integration()
+    println("\n=== Example 8: Real CFD.jl Integration Testing ===")
     
-    # Check CFD.jl availability
-    cfd_status = CFD_LLM.CFDInterface.get_cfd_integration_status()
-    println("CFD.jl Integration Status:")
-    for (key, value) in cfd_status
+    # Check current CFD.jl capabilities
+    capabilities = CFD_LLM.CFDInterface.list_current_cfd_capabilities()
+    println("Current CFD.jl Capabilities:")
+    for (key, value) in capabilities
         println("  $key: $value")
     end
     
-    if cfd_status["cfd_available"]
-        println("\n✓ CFD.jl is available - full integration enabled")
+    # Test solver registry integration
+    available_solvers = CFD_LLM.CFDInterface.get_available_solvers()
+    println("\n📋 Available Solvers in Registry:")
+    for solver in available_solvers
+        println("  • $solver")
+    end
+    
+    if length(available_solvers) > 0
+        println("\n✅ CFD.jl SolverRegistry integration working")
         
-        # Generate code that uses CFD.jl directly
-        integration_code = @generate """
-        Create a complete CFD.jl workflow for lid-driven cavity:
-        - Set up structured mesh
-        - Define velocity and pressure fields
-        - Apply boundary conditions (moving lid, stationary walls)
-        - Configure SIMPLE solver
-        - Run simulation and extract results
+        # Generate real integration code
+        real_integration = @generate """
+        Create a complete workflow using the ACTUAL current CFD.jl API:
+        
+        1. Use CFD.solve() with auto-case generation
+        2. Test multiple solvers from the registry (PISO, SIMPLE, interFoam)
+        3. Demonstrate HPC optimization (enabled by default)
+        4. Show solver information retrieval
+        5. Include error handling for real scenarios
+        
+        Make this code executable with the current CFD.jl implementation.
         """
         
-        println("CFD.jl Integration Code:")
-        if integration_code.generated_code !== nothing
-            println(integration_code.generated_code)
+        println("\n🔧 Real CFD.jl Integration Code:")
+        if real_integration.generated_code !== nothing
+            println(real_integration.generated_code)
+        else
+            println(real_integration.content)
         end
     else
-        println("\n⚠ CFD.jl not available - using proxy mode")
-        println("Generated code will include CFD.jl compatibility but run in fallback mode")
+        println("\n⚠️ CFD.jl not fully available - generating compatibility code")
     end
 end
 
@@ -284,9 +316,9 @@ function run_complete_demo()
         example_boundary_conditions()
         example_solver_setup()
         example_physics_analysis()
-        example_code_generation()
-        example_advanced_workflows()
-        example_cfd_integration()
+        example_current_cfd_integration()
+        example_current_advanced_features()
+        example_real_cfd_integration()
         example_learning_workflow()
         
         println("\n🎉 Demo completed successfully!")
@@ -304,9 +336,9 @@ function run_single_example(example_name::String)
         "boundary_conditions" => example_boundary_conditions,
         "solver_setup" => example_solver_setup,
         "physics_analysis" => example_physics_analysis,
-        "code_generation" => example_code_generation,
-        "advanced_workflows" => example_advanced_workflows,
-        "cfd_integration" => example_cfd_integration,
+        "current_cfd_integration" => example_current_cfd_integration,
+        "current_advanced_features" => example_current_advanced_features,
+        "real_cfd_integration" => example_real_cfd_integration,
         "learning_workflow" => example_learning_workflow
     )
     

@@ -82,75 +82,273 @@ end
 function load_code_templates()
     templates = Dict{String, CodeTemplate}()
     
-    # Wall boundary condition template
-    templates["wall_bc"] = CodeTemplate(
-        "Wall Boundary Condition",
+    # Current CFD.jl User Interface Template
+    templates["user_interface"] = CodeTemplate(
+        "CFD.jl User Interface",
+        :solver,
+        """
+        using CFD
+        
+        # Simple user interface - auto-case generation
+        function run_cfd_simulation(case_name::String, solver_type::Symbol; time::Float64=1.0)
+            # CFD.jl automatically generates case if it doesn't exist
+            result = CFD.solve(case_name, solver=solver_type, time=time)
+            
+            println("✅ Simulation completed with solver: \$solver_type")
+            return result
+        end
+        
+        # List available solvers  
+        function show_available_solvers()
+            CFD.list_solvers()
+        end
+        
+        # Get detailed solver information
+        function get_solver_details(solver_name::Symbol)
+            CFD.solver_info(solver_name)
+        end
+        """,
+        [:case_name, :solver_type, :time],
+        [:user_friendly, :auto_generation],
+        ["CFD.solve", "CFD.list_solvers", "CFD.solver_info"],
+        "run_cfd_simulation(\"myCase\", :PISO, time=10.0)"
+    )
+    
+    # Modern Boundary Condition Template with DSL
+    templates["modern_bc"] = CodeTemplate(
+        "Modern CFD.jl Boundary Conditions",
         :boundary_condition,
         """
-        function apply_wall_bc!(field::Field, patch_name::String)
-            # No-slip wall condition for velocity
-            if field.name in [:U, :velocity]
-                field.boundary_conditions[patch_name] = DirichletBC(SVector(0.0, 0.0, 0.0))
-            # Zero gradient for pressure
-            elseif field.name in [:p, :pressure]  
-                field.boundary_conditions[patch_name] = NeumannBC(0.0)
-            # Wall function for turbulence
-            elseif field.name in [:k, :epsilon, :omega]
-                field.boundary_conditions[patch_name] = WallFunctionBC()
+        using CFD
+        
+        # Modern boundary condition definition using CFD.jl DSL
+        function setup_cavity_boundary_conditions()
+            # Moving lid (top wall)
+            @bc lid_bc begin
+                patch = "movingLid"
+                type = :fixedValue
+                value = SVector(1.0, 0.0, 0.0)  # Moving velocity
+            end
+            
+            # Stationary walls
+            @bc wall_bc begin
+                patch = ["fixedWalls", "leftWall", "rightWall", "lowerWall"]
+                type = :noSlip
+            end
+            
+            # Pressure reference (one cell)
+            @bc pressure_bc begin
+                patch = "fixedWalls"
+                field = :p
+                type = :zeroGradient
+            end
+            
+            return [lid_bc, wall_bc, pressure_bc]
+        end
+        """,
+        [:patch_names, :boundary_types, :values],
+        [:incompressible, :lid_driven_cavity],
+        ["CFD.@bc", "CFD.fixedValue", "CFD.noSlip", "CFD.zeroGradient"],
+        "bcs = setup_cavity_boundary_conditions()"
+    )
+    
+    # HPC-Optimized Solver Template
+    templates["hpc_solver"] = CodeTemplate(
+        "HPC-Optimized CFD.jl Solver",
+        :solver,
+        """
+        using CFD
+        
+        # HPC-optimized solver (default behavior in CFD.jl)
+        function run_hpc_optimized_simulation(case_path::String; solver_type::Symbol=:PISO)
+            # All CFD.jl solvers are HPC-optimized by default
+            println("🚀 Running HPC-optimized \$solver_type solver")
+            
+            # Auto-case generation with HPC features enabled
+            result = CFD.solve(case_path, 
+                              solver=solver_type, 
+                              time=10.0,
+                              parallel=Threads.nthreads())
+            
+            # Performance monitoring
+            if haskey(result, "performance_metrics")
+                println("📊 Performance: ", result["performance_metrics"])
+            end
+            
+            return result
+        end
+        
+        # Manual HPC solver creation (for advanced users)
+        function create_manual_hpc_solver(mesh)
+            # CFD.jl automatically applies HPC optimizations
+            solver = CFD.PISO(mesh)  # HPCOptimizedPISO by default
+            
+            # Optimizations are automatically enabled:
+            # - Ghost cell communication (30-40% speedup)
+            # - Cache-optimized matrix assembly (20-25% speedup)  
+            # - SIMD field interpolation (15-20% speedup)
+            # - Automatic parallelization
+            
+            return solver
+        end
+        """,
+        [:case_path, :solver_type, :mesh],
+        [:hpc_optimized, :performance],
+        ["CFD.solve", "CFD.PISO", "HPC optimizations"],
+        "run_hpc_optimized_simulation(\"myCase\", solver_type=:PISO)"
+    )
+    
+    # Development Interface Template
+    templates["development_interface"] = CodeTemplate(
+        "CFD.jl Development Interface",
+        :development,
+        """
+        using CFD
+        
+        # Advanced development interface
+        function create_custom_solver_workflow()
+            # Access development tools
+            using CFD.Development
+            
+            # Quick solver prototyping
+            @quick_solver CustomNavierStokes begin
+                physics = IncompressibleTurbulentFlow()
+                algorithm = PIMPLEAlgorithm()
+                time_scheme = BackwardEulerAlgorithm()
+            end
+            
+            # Solver benchmarking
+            benchmark_results = CFD.Development.benchmark_solvers([:PISO, :SIMPLE, :PIMPLE])
+            
+            # Custom equation building
+            equation = CFD.Development.EquationBuilder() do
+                @equation momentum: ∂ρ𝐮/∂t + ∇⋅(ρ𝐮𝐮) = -∇p + ∇⋅τ
+                @equation continuity: ∇⋅𝐮 = 0
+            end
+            
+            return CustomNavierStokes, benchmark_results, equation
+        end
+        
+        # Register custom solver in the system
+        function register_new_solver()
+            CFD.Development.@register_solver MyCustomSolver begin
+                description = "Custom solver for specific application"
+                physics = [:incompressible, :transient]
+                algorithm = :PIMPLE
+                required_fields = [:U, :p]
             end
         end
         """,
-        [:field, :patch_name],
-        [:incompressible, :viscous],
-        ["CFD.apply_bc!", "CFD.DirichletBC", "CFD.NeumannBC"],
-        "apply_wall_bc!(velocity_field, \"wall\")"
+        [:solver_name, :physics_type, :algorithm],
+        [:development, :custom_solvers],
+        ["CFD.Development", "@quick_solver", "@register_solver"],
+        "create_custom_solver_workflow()"
     )
     
-    # Inlet boundary condition template
-    templates["inlet_bc"] = CodeTemplate(
-        "Inlet Boundary Condition", 
-        :boundary_condition,
+    # Multiphase Flow Template  
+    templates["multiphase_flow"] = CodeTemplate(
+        "Multiphase Flow with CFD.jl",
+        :multiphase,
         """
-        function apply_inlet_bc!(field::Field, patch_name::String, inlet_value)
-            if field.name in [:U, :velocity]
-                # Fixed velocity inlet
-                field.boundary_conditions[patch_name] = DirichletBC(inlet_value)
-            elseif field.name in [:p, :pressure]
-                # Zero gradient for pressure at inlet
-                field.boundary_conditions[patch_name] = NeumannBC(0.0)
-            elseif field.name in [:k]
-                # Turbulent kinetic energy inlet
-                I = 0.05  # Turbulence intensity
-                U_mag = norm(inlet_value)
-                k_inlet = 1.5 * (I * U_mag)^2
-                field.boundary_conditions[patch_name] = DirichletBC(k_inlet)
-            elseif field.name in [:epsilon]
-                # Turbulent dissipation inlet
-                field.boundary_conditions[patch_name] = DirichletBC(calculated_epsilon)
+        using CFD
+        
+        # Multiphase flow simulation using interFoam
+        function setup_multiphase_simulation(case_path::String)
+            # Use interFoam solver for VOF multiphase
+            println("🌊 Setting up multiphase flow simulation")
+            
+            # CFD.jl auto-generates multiphase case structure
+            result = CFD.solve(case_path, 
+                              solver=:interFoam,
+                              time=5.0,
+                              interface_compression=1.0)
+            
+            # interFoam automatically handles:
+            # - Volume fraction (alpha) field
+            # - Interface compression
+            # - Surface tension effects  
+            # - Phase property calculations
+            
+            return result
+        end
+        
+        # Phase change simulation
+        function setup_phase_change_simulation(case_path::String)
+            # Use interPhaseChangeFoam for evaporation/condensation
+            result = CFD.solve(case_path,
+                              solver=:interPhaseChangeFoam,
+                              time=10.0,
+                              phase_change=true)
+            
+            return result
+        end
+        """,
+        [:case_path, :solver_type, :phase_properties],
+        [:multiphase, :vof, :phase_change],
+        ["CFD.solve", ":interFoam", ":interPhaseChangeFoam"],
+        "setup_multiphase_simulation(\"damBreak\")"
+    )
+    
+    # Complete CFD Workflow Template
+    templates["complete_workflow"] = CodeTemplate(
+        "Complete CFD.jl Workflow",
+        :workflow,
+        """
+        using CFD
+        
+        # Complete CFD workflow demonstrating current CFD.jl capabilities
+        function complete_cfd_workflow(case_name::String)
+            println("🚀 Starting complete CFD.jl workflow")
+            
+            # 1. List available solvers
+            println("📋 Available solvers:")
+            CFD.list_solvers()
+            
+            # 2. Get solver information
+            println("ℹ️  PISO solver details:")
+            CFD.solver_info(:PISO)
+            
+            # 3. Run simulation with auto-case generation
+            println("⚙️  Running simulation...")
+            result = CFD.solve(case_name, 
+                              solver=:PISO,
+                              time=1.0,
+                              parallel=Threads.nthreads())
+            
+            # 4. Display results
+            if result isa Dict
+                println("✅ Simulation completed successfully")
+                for (key, value) in result
+                    println("  \$key: \$value")
+                end
             end
+            
+            # 5. Suggest solver alternatives
+            println("💡 Alternative solvers for this case:")
+            suggestions = CFD.suggest_solver("incompressible turbulent flow")
+            
+            return result
+        end
+        
+        # Demonstrate dual-mode architecture
+        function demonstrate_dual_mode()
+            # User mode - simple interface
+            user_result = CFD.solve("userCase", solver=:SIMPLE)
+            
+            # Developer mode - full control
+            using CFD.Development
+            custom_solver = CFD.Development.@quick_solver TestSolver begin
+                physics = IncompressibleFlow()
+                algorithm = SIMPLEAlgorithm()
+            end
+            
+            return user_result, custom_solver
         end
         """,
-        [:field, :patch_name, :inlet_value],
-        [:incompressible, :turbulent],
-        ["CFD.DirichletBC", "CFD.NeumannBC"],
-        "apply_inlet_bc!(velocity_field, \"inlet\", SVector(1.0, 0.0, 0.0))"
-    )
-    
-    # Time-dependent boundary condition template
-    templates["time_dependent_bc"] = CodeTemplate(
-        "Time-Dependent Boundary Condition",
-        :boundary_condition,
-        """
-        function apply_time_dependent_bc!(field::Field, patch_name::String, 
-                                        base_value, amplitude, frequency, phase=0.0)
-            time_function = (x, y, z, t) -> base_value + amplitude * sin(2π * frequency * t + phase)
-            field.boundary_conditions[patch_name] = DirichletBC(time_function)
-        end
-        """,
-        [:field, :patch_name, :base_value, :amplitude, :frequency, :phase],
-        [:transient],
-        ["CFD.DirichletBC"],
-        "apply_time_dependent_bc!(temp_field, \"wall\", 300.0, 50.0, 0.1)"
+        [:case_name, :solver_preferences],
+        [:complete_workflow, :dual_mode],
+        ["CFD.solve", "CFD.list_solvers", "CFD.Development"],
+        "complete_cfd_workflow(\"testCase\")"
     )
     
     return templates
@@ -188,15 +386,65 @@ end
 
 function load_cfd_interface_knowledge()
     return Dict{String, Any}(
-        "field_types" => ["ScalarField", "VectorField", "TensorField"],
-        "bc_types" => ["DirichletBC", "NeumannBC", "RobinBC"],
-        "solver_algorithms" => ["PISO", "SIMPLE", "PIMPLE"],
-        "physics_models" => ["Incompressible", "kEpsilon", "kOmegaSST"],
-        "required_imports" => ["using CFD", "using CFD.CFDCore", "using CFD.Physics"],
-        "common_patterns" => [
-            "field.boundary_conditions[patch_name] = BC_TYPE(value)",
-            "solve!(solver, fields, mesh, dt)",
-            "apply_bc!(field, patch, value)"
+        "current_cfd_version" => "Latest CFD.jl with SolverRegistry",
+        "available_solvers" => [
+            "PISO", "SIMPLE", "PIMPLE", "icoFoam", "simpleFoam", "pisoFoam", 
+            "pimpleFoam", "interFoam", "rhoPimpleFoam", "sonicFoam", 
+            "buoyantBoussinesqPimpleFoam", "heatTransferFoam", "interPhaseChangeFoam"
+        ],
+        "physics_types" => [
+            "IncompressibleFlow", "CompressibleFlow", "TurbulentFlow", "HeatTransfer", 
+            "MultiphaseFlow", "LaminarFlow", "TransientFlow", "SteadyFlow",
+            "IncompressibleTurbulentFlow", "CompressibleTurbulentFlow", 
+            "IncompressibleHeatTransfer", "TurbulentHeatTransfer"
+        ],
+        "algorithm_types" => [
+            "SIMPLEAlgorithm", "PISOAlgorithm", "PIMPLEAlgorithm", 
+            "SIMPLECAlgorithm", "PIMPLECAlgorithm", "ForwardEulerAlgorithm",
+            "BackwardEulerAlgorithm", "CrankNicolsonAlgorithm",
+            "ParallelSIMPLEAlgorithm", "ParallelPISOAlgorithm", "ParallelPIMPLEAlgorithm"
+        ],
+        "boundary_condition_types" => [
+            "fixedValue", "zeroGradient", "fixedGradient", "mixed", "noSlip", "slip",
+            "pressureInletVelocity", "velocityInlet", "pressureOutlet", "outflow",
+            "kqRWallFunction", "epsilonWallFunction", "omegaWallFunction", "nutkWallFunction"
+        ],
+        "hpc_features" => [
+            "HPCOptimizedPISO", "HPCOptimizedSIMPLE", "default_hpc_optimization",
+            "ghost_cell_optimization", "matrix_assembly_optimization", 
+            "field_interpolation_optimization", "auto_parallelization"
+        ],
+        "dual_mode_architecture" => [
+            "user_interface" => "CFD.solve('case', solver=:PISO)",
+            "developer_interface" => "CFD.Development.create_custom_solver()",
+            "auto_case_generation" => "Cases auto-generated when not existing"
+        ],
+        "required_imports" => ["using CFD"],
+        "current_patterns" => [
+            "# User interface - auto-case generation",
+            "result = CFD.solve(\"myCase\", solver=:PISO, time=10.0)",
+            "# List available solvers",
+            "CFD.list_solvers()",
+            "# Get solver information", 
+            "CFD.solver_info(:SIMPLE)",
+            "# HPC-optimized by default",
+            "solver = CFD.PISO(mesh)  # Automatically HPC-optimized",
+            "# Boundary condition DSL",
+            "@bc wall_bc begin",
+            "    patch = \"wall\"",
+            "    type = :noSlip",
+            "end",
+            "# Physics type integration",
+            "physics = IncompressibleTurbulentFlow()",
+            "# Development interface",
+            "CFD.Development.@quick_solver MyCustomSolver"
+        ],
+        "auto_case_features" => [
+            "Automatic mesh generation for simple geometries",
+            "Physics-aware field initialization", 
+            "Solver-specific default configurations",
+            "Boundary condition templates",
+            "Auto-detection of required fields"
         ]
     )
 end
@@ -233,7 +481,7 @@ function build_bc_generation_prompt(spec::BCSpec, templates::Dict, cfd_knowledge
     examples = select_relevant_examples(templates, spec)
     
     prompt = """
-    Generate a Julia boundary condition implementation for CFD.jl integration:
+    Generate a Julia boundary condition implementation for the CURRENT CFD.jl framework:
     
     SPECIFICATION:
     - Physics Type: $(spec.physics_type)
@@ -250,24 +498,42 @@ function build_bc_generation_prompt(spec::BCSpec, templates::Dict, cfd_knowledge
     - Stability requirement: $(spec.stability_requirement)
     - Mesh size: ~$(spec.mesh_size_estimate) cells
     
-    CFD.jl INTEGRATION REQUIREMENTS:
-    - Use CFD.jl field types: $(cfd_knowledge["field_types"])
-    - Use CFD.jl BC types: $(cfd_knowledge["bc_types"])
-    - Required imports: $(cfd_knowledge["required_imports"])
-    - Follow patterns: $(cfd_knowledge["common_patterns"])
+    CURRENT CFD.jl CAPABILITIES ($(cfd_knowledge["current_cfd_version"])):
+    - Available Solvers: $(join(cfd_knowledge["available_solvers"][1:5], ", "))... (13+ total)
+    - Physics Types: $(join(cfd_knowledge["physics_types"][1:4], ", "))... 
+    - BC Types: $(join(cfd_knowledge["boundary_condition_types"][1:6], ", "))...
+    - HPC Features: $(join(cfd_knowledge["hpc_features"][1:3], ", "))...
     
-    SIMILAR EXAMPLES:
+    INTEGRATION REQUIREMENTS:
+    - Required import: $(cfd_knowledge["required_imports"][1])
+    - Use modern CFD.jl patterns:
+    $(join(cfd_knowledge["current_patterns"][1:8], "\n  "))
+    
+    AUTO-CASE GENERATION FEATURES:
+    $(join(cfd_knowledge["auto_case_features"], "\n- "))
+    
+    DUAL-MODE ARCHITECTURE:
+    - User Interface: $(cfd_knowledge["dual_mode_architecture"][1]["user_interface"])
+    - Developer Interface: $(cfd_knowledge["dual_mode_architecture"][1]["developer_interface"])
+    - Auto-generation: $(cfd_knowledge["dual_mode_architecture"][1]["auto_case_generation"])
+    
+    SIMILAR EXAMPLES FROM CURRENT CFD.jl:
     $(format_examples(examples))
     
     Generate clean, optimized Julia code that:
-    1. Integrates seamlessly with CFD.jl
-    2. Follows CFD.jl conventions and interfaces
-    3. Handles the specified boundary condition physics
-    4. Includes proper error checking and validation
-    5. Is numerically stable and efficient
-    6. Includes documentation comments
+    1. Uses the CURRENT CFD.jl API and SolverRegistry system
+    2. Leverages auto-case generation capabilities
+    3. Takes advantage of dual-mode architecture (user vs developer interface)
+    4. Utilizes HPC optimizations (enabled by default)
+    5. Follows modern CFD.jl boundary condition DSL (@bc macro)
+    6. Integrates with physics type system (IncompressibleFlow, etc.)
+    7. Works with the current solver registry (13+ production solvers)
+    8. Includes proper error checking and physics validation
+    9. Is numerically stable and HPC-optimized
+    10. Includes comprehensive documentation
     
-    Format as a complete Julia function that can be called directly.
+    Format as a complete Julia function using current CFD.jl best practices.
+    Include examples of both user and developer interfaces where appropriate.
     """
     
     return prompt
