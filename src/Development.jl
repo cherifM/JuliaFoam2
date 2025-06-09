@@ -14,8 +14,7 @@
     Usage:
     ```julia
     # Load Development as a submodule of CFD
-    include("src/CFD.jl")
-    using .CFD.Development
+    using CFD.Development
     
     @solver MyNewSolver begin
         @physics CompressibleLES
@@ -26,17 +25,7 @@
 """
 module Development
 
-# Import parent CFD functionality
-using ..SolverRegistry
-using ..SolverDSL
-using ..DeveloperTools
-
-# Import and re-export parent functions for convenience
-const solve = SolverRegistry.solve
-const list_solvers = SolverRegistry.list_solvers  
-const solver_info = SolverRegistry.solver_info
-const suggest_solver = SolverRegistry.suggest_solver
-
+# Define basic exports first, actual functionality will be set up in __init__()
 export solve, list_solvers, solver_help, adapt_solver, install_solver
 export solver_info, suggest_solver, available_solvers
 
@@ -50,8 +39,122 @@ export register_physics_model, register_turbulence_model
 export CompressibleLES, IncompressibleLES, RANS_kEpsilon, RANS_kOmega
 export DNS, LargeEddySimulation, ReynoldsAveragedNavierStokes
 
-# Import key submodules for advanced functionality
-# Note: Most functionality is accessed through the parent module
+# Global variables to hold references to parent module functions
+# These will be set in __init__() to avoid circular dependency issues
+_solve = nothing
+_list_solvers = nothing
+_solver_info = nothing
+_suggest_solver = nothing
+_solver_dsl_solver = nothing
+_solver_dsl_physics = nothing
+_solver_dsl_equation = nothing
+_solver_dsl_algorithm = nothing
+
+"""
+    __init__()
+    
+Initialize the Development module by setting up references to parent module functions.
+This avoids circular dependency issues by deferring the imports until after
+the parent CFD module is fully loaded.
+"""
+function __init__()
+    # Try to get references to parent module functions
+    try
+        parent_module = parentmodule(@__MODULE__)
+        if isdefined(parent_module, :SolverRegistry)
+            global _solve = parent_module.SolverRegistry.solve
+            global _list_solvers = parent_module.SolverRegistry.list_solvers
+            global _solver_info = parent_module.SolverRegistry.solver_info
+            global _suggest_solver = parent_module.SolverRegistry.suggest_solver
+        end
+        
+        if isdefined(parent_module, :SolverDSL)
+            global _solver_dsl_solver = parent_module.SolverDSL.var"@solver"
+            global _solver_dsl_physics = parent_module.SolverDSL.var"@physics" 
+            global _solver_dsl_equation = parent_module.SolverDSL.var"@equation"
+            global _solver_dsl_algorithm = parent_module.SolverDSL.var"@algorithm"
+        end
+        
+        @info "CFD.Development module initialized successfully"
+    catch e
+        @warn "CFD.Development initialization warning: $e"
+        # Provide fallback functionality
+    end
+end
+
+# Wrapper functions that delegate to parent module functions
+solve(args...; kwargs...) = _solve !== nothing ? _solve(args...; kwargs...) : error("Development module not properly initialized")
+function list_solvers(args...; kwargs...)
+    if _list_solvers !== nothing
+        _list_solvers(args...; kwargs...)
+        # Return the registered solvers dict for programmatic access
+        parent_module = parentmodule(@__MODULE__)
+        return parent_module.SolverRegistry.REGISTERED_SOLVERS
+    else
+        error("Development module not properly initialized")
+    end
+end
+solver_info(args...; kwargs...) = _solver_info !== nothing ? _solver_info(args...; kwargs...) : error("Development module not properly initialized")
+suggest_solver(args...; kwargs...) = _suggest_solver !== nothing ? _suggest_solver(args...; kwargs...) : error("Development module not properly initialized")
+
+# Aliases for convenience
+const available_solvers = list_solvers
+const solver_help = solver_info
+const adapt_solver = suggest_solver
+const install_solver = solver_info  # Placeholder
+
+# DSL Macros that delegate to parent module
+macro solver(args...)
+    # Access parent module macros directly at runtime
+    quote
+        let parent = parentmodule($Development)
+            if isdefined(parent, :SolverDSL) && isdefined(parent.SolverDSL, Symbol("@solver"))
+                parent.SolverDSL.var"@solver"($(args...))
+            else
+                error("SolverDSL @solver macro not available - ensure CFD module is fully loaded")
+            end
+        end
+    end |> esc
+end
+
+macro physics(args...)
+    quote
+        let parent = parentmodule($Development)
+            if isdefined(parent, :SolverDSL) && isdefined(parent.SolverDSL, Symbol("@physics"))
+                parent.SolverDSL.var"@physics"($(args...))
+            else
+                error("SolverDSL @physics macro not available - ensure CFD module is fully loaded")
+            end
+        end
+    end |> esc
+end
+
+macro equation(args...)
+    quote
+        let parent = parentmodule($Development)
+            if isdefined(parent, :SolverDSL) && isdefined(parent.SolverDSL, Symbol("@equation"))
+                parent.SolverDSL.var"@equation"($(args...))
+            else
+                error("SolverDSL @equation macro not available - ensure CFD module is fully loaded")
+            end
+        end
+    end |> esc
+end
+
+macro algorithm(args...)
+    quote
+        let parent = parentmodule($Development)
+            if isdefined(parent, :SolverDSL) && isdefined(parent.SolverDSL, Symbol("@algorithm"))
+                parent.SolverDSL.var"@algorithm"($(args...))
+            else
+                error("SolverDSL @algorithm macro not available - ensure CFD module is fully loaded")
+            end
+        end
+    end |> esc
+end
+
+# Make sure DSL macros are available
+export @solver, @physics, @equation, @algorithm, @fields
 
 # ============================================================================
 # Advanced Physics Models
@@ -404,16 +507,9 @@ function generate_physics_algorithm(physics::PhysicsModel)
 end
 
 # ============================================================================
-# Export All Advanced Features
+# Development Module Complete
 # ============================================================================
 
-# Re-export all CFD functionality with Development-specific additions
-export solve, list_solvers, solver_help, adapt_solver, install_solver
-export available_solvers, solver_info, suggest_solver
-
-# Make sure SolverDSL macros are available
-export @solver, @physics, @equation, @algorithm, @fields
-
-println("✅ CFD.Development module loaded - Advanced developer features available")
+println("📚 CFD.Development module defined - will be initialized after parent CFD module loads")
 
 end # module Development

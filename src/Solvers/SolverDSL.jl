@@ -9,7 +9,14 @@ export @solver, @physics, @equations, @fields, @algorithm, @customize
 export @equation, @extend_solver, @composite_solver, @create_solver
 export ScalarField, VectorField, TensorField
 
-# Removed circular dependencies - will be resolved at runtime
+# Import physics types for DSL use
+import ..Physics: IncompressibleFlow, CompressibleFlow, TurbulentFlow, HeatTransfer, MultiphaseFlow
+import ..Physics: LaminarFlow, TransientFlow, SteadyFlow
+import ..Physics: IncompressibleTurbulentFlow, CompressibleTurbulentFlow
+import ..Physics: IncompressibleHeatTransfer, TurbulentHeatTransfer
+import ..Physics: SIMPLEAlgorithm, PISOAlgorithm, PIMPLEAlgorithm, SIMPLECAlgorithm, PIMPLECAlgorithm
+import ..Physics: ForwardEulerAlgorithm, BackwardEulerAlgorithm, CrankNicolsonAlgorithm
+import ..Physics: ParallelSIMPLEAlgorithm, ParallelPISOAlgorithm, ParallelPIMPLEAlgorithm
 
 # Field types
 struct ScalarField
@@ -93,12 +100,10 @@ Specify physics model for the solver.
 """
 macro physics(type)
     quote
-        if isa($type, Symbol)
-            push!(_builder.physics, $type)
-        else
-            # Handle physics block
-            $(esc(type))
-        end
+        # Store physics reference for debugging
+        physics_ref = $(esc(type))
+        println("Physics reference: $physics_ref")
+        physics_ref
     end
 end
 

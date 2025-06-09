@@ -16,6 +16,10 @@ export ρ_field, μ_field, ν_field, k_field, ε_field, ω_field  # Field constr
 export Re, Pr, Gr, Ma  # Dimensionless numbers
 export Cμ, Cε1, Cε2, σk, σε  # Turbulence model constants
 
+# Export physics type symbols for DSL
+export IncompressibleFlow, CompressibleFlow, TurbulentFlow, HeatTransfer, MultiphaseFlow
+export LaminarFlow, TransientFlow, SteadyFlow
+
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..Numerics # For fvc, fvm, schemes like UpwindInterpolation, GaussGradient, CentralDifferencing
@@ -570,5 +574,73 @@ const Cε1 = 1.44     # k-ε model constant
 const Cε2 = 1.92     # k-ε model constant
 const σk = 1.0       # Turbulent Prandtl number for k
 const σε = 1.3       # Turbulent Prandtl number for ε
+
+# ============================================================================
+# Physics Type Symbols for DSL
+# ============================================================================
+
+"""
+Physics type symbols used by the @physics macro in solver DSL.
+These define different physics models available for CFD simulations.
+"""
+
+# Flow models
+const IncompressibleFlow = :IncompressibleFlow
+const CompressibleFlow = :CompressibleFlow
+const LaminarFlow = :LaminarFlow
+const TurbulentFlow = :TurbulentFlow
+
+# Heat transfer models
+const HeatTransfer = :HeatTransfer
+
+# Multiphase models  
+const MultiphaseFlow = :MultiphaseFlow
+
+# Time dependency
+const TransientFlow = :TransientFlow
+const SteadyFlow = :SteadyFlow
+
+# Combined physics models (commonly used combinations)
+const IncompressibleTurbulentFlow = :IncompressibleTurbulentFlow
+const CompressibleTurbulentFlow = :CompressibleTurbulentFlow
+const IncompressibleHeatTransfer = :IncompressibleHeatTransfer
+const TurbulentHeatTransfer = :TurbulentHeatTransfer
+
+# Export combined models too
+export IncompressibleTurbulentFlow, CompressibleTurbulentFlow
+export IncompressibleHeatTransfer, TurbulentHeatTransfer
+
+# ============================================================================
+# Algorithm Types for DSL
+# ============================================================================
+
+"""
+Algorithm type symbols used by the @algorithm macro in solver DSL.
+These define different solution algorithms available for CFD simulations.
+"""
+
+# Algorithm type symbols (use Algorithm suffix to avoid conflicts with struct definitions)
+const SIMPLEAlgorithm = :SIMPLE
+const PISOAlgorithm = :PISO  
+const PIMPLEAlgorithm = :PIMPLE
+
+# Enhanced algorithms
+const SIMPLECAlgorithm = :SIMPLEC
+const PIMPLECAlgorithm = :PIMPLEC
+
+# Time stepping algorithms
+const ForwardEulerAlgorithm = :ForwardEuler
+const BackwardEulerAlgorithm = :BackwardEuler
+const CrankNicolsonAlgorithm = :CrankNicolson
+
+# Parallel algorithms
+const ParallelSIMPLEAlgorithm = :ParallelSIMPLE
+const ParallelPISOAlgorithm = :ParallelPISO
+const ParallelPIMPLEAlgorithm = :ParallelPIMPLE
+
+# Export algorithm type symbols (avoiding conflicts with struct exports)
+export SIMPLEAlgorithm, PISOAlgorithm, PIMPLEAlgorithm, SIMPLECAlgorithm, PIMPLECAlgorithm
+export ForwardEulerAlgorithm, BackwardEulerAlgorithm, CrankNicolsonAlgorithm
+export ParallelSIMPLEAlgorithm, ParallelPISOAlgorithm, ParallelPIMPLEAlgorithm
 
 end # module Physics

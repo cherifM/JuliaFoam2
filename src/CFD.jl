@@ -6,7 +6,7 @@ export CFDCore, Numerics, Physics, Solvers, Utilities, FVMWorkflow, CFDTerminal
 export AMI, MovingMesh, VortexIdentification, RotorDynamics, DroneMeshGenerator, VTKOutput
 export UnicodeDSL, SmartValidation, InteractiveHelpers, SolverMonitoring
 export MathematicalPhysics, BoundaryConditions
-export SolverRegistry, SolverDSL, DeveloperTools, UserInterface
+export SolverRegistry, SolverDSL, DeveloperTools, UserInterface, Development
 
 # Main user interface exports
 export solve, list_solvers, solver_help, adapt_solver
@@ -119,6 +119,15 @@ using .Numerics: gradient, divergence, laplacian
 # Physics Unicode symbols
 using .Physics: ρ_field, μ_field, ν_field, k_field, ε_field, ω_field
 using .Physics: Re, Pr, Gr, Ma, Cμ, Cε1, Cε2, σk, σε
+# Physics type symbols for DSL
+using .Physics: IncompressibleFlow, CompressibleFlow, TurbulentFlow, HeatTransfer, MultiphaseFlow
+using .Physics: LaminarFlow, TransientFlow, SteadyFlow
+using .Physics: IncompressibleTurbulentFlow, CompressibleTurbulentFlow
+using .Physics: IncompressibleHeatTransfer, TurbulentHeatTransfer
+# Algorithm type symbols for DSL
+using .Physics: SIMPLEAlgorithm, PISOAlgorithm, PIMPLEAlgorithm, SIMPLECAlgorithm, PIMPLECAlgorithm
+using .Physics: ForwardEulerAlgorithm, BackwardEulerAlgorithm, CrankNicolsonAlgorithm
+using .Physics: ParallelSIMPLEAlgorithm, ParallelPISOAlgorithm, ParallelPIMPLEAlgorithm
 
 # Solvers Unicode operators
 using .Solvers: 𝒫, 𝒰, 𝒯, ∂t, δt
@@ -135,6 +144,13 @@ export surfaceScalarField, surfaceVectorField  # Surface field aliases
 export ρ_field, μ_field, ν_field, k_field, ε_field, ω_field  # Field constructors
 export Re, Pr, Gr, Ma  # Dimensionless numbers
 export Cμ, Cε1, Cε2, σk, σε  # Turbulence constants
+export IncompressibleFlow, CompressibleFlow, TurbulentFlow, HeatTransfer, MultiphaseFlow  # Physics types
+export LaminarFlow, TransientFlow, SteadyFlow  # Flow characteristics
+export IncompressibleTurbulentFlow, CompressibleTurbulentFlow  # Combined physics
+export IncompressibleHeatTransfer, TurbulentHeatTransfer  # Heat transfer physics
+export SIMPLEAlgorithm, PISOAlgorithm, PIMPLEAlgorithm, SIMPLECAlgorithm, PIMPLECAlgorithm  # Solution algorithms
+export ForwardEulerAlgorithm, BackwardEulerAlgorithm, CrankNicolsonAlgorithm  # Time stepping
+export ParallelSIMPLEAlgorithm, ParallelPISOAlgorithm, ParallelPIMPLEAlgorithm  # Parallel algorithms
 export 𝒫, 𝒰, 𝒯, ∂t, δt  # Solver operators
 export ℳ, 𝒱, ℱ, ∫, ∮, Σ  # Utility operators
 export openfoam_to_unicode, unicode_to_openfoam  # Field name mapping
@@ -327,7 +343,7 @@ function suggest_solver(description::String)
 end
 
 # Development submodule - loaded last to avoid circular references
-# TODO: Fix circular reference issue and re-enable
-# include("Development.jl")
+include("Development.jl")
+# Note: Development is available as CFD.Development but not imported to avoid conflicts
 
 end # module CFD

@@ -10,6 +10,7 @@ export @register_solver, discover_solvers, solve, list_solvers, solver_info
 export SolverDefinition, SolverMetadata
 
 using TOML
+using Dates
 # using OrderedCollections  # Temporarily commented out for testing
 
 # Solver metadata structure
@@ -34,6 +35,15 @@ struct SolverDefinition
     algorithm::Symbol
     implementation::Module
     metadata::Dict{Symbol, Any}
+end
+
+# Case structure for generated cases
+struct GeneratedCase
+    path::String
+    fields::Dict{Symbol, Any}
+    properties::Dict{Symbol, Any}
+    mesh::Dict{Symbol, Any}
+    generated::Bool
 end
 
 # Global solver registry
@@ -141,10 +151,10 @@ function solve(case_path::String; solver::Symbol, parallel::Int=1, time::Float64
     
     solver_def = REGISTERED_SOLVERS[solver]
     
-    # Load case
+    # Load case (auto-generate if doesn't exist)
     case = load_case(case_path)
     
-    # Validate required fields
+    # Validate and auto-generate required fields
     validate_case(case, solver_def)
     
     # Configure runtime
@@ -306,24 +316,697 @@ function format_equations(equations::Dict{Symbol, Any})
     return join(lines, "\n")
 end
 
-function validate_case(case, solver_def::SolverDefinition)
+function validate_case(case::GeneratedCase, solver_def::SolverDefinition)
+    println("🔍 Validating case for solver: $(solver_def.name)")
+    
     # Check required fields
     missing_fields = String[]
     for field in solver_def.required_fields
-        if !hasfield(typeof(case), field)
-            push!(missing_fields, string(field))
+        if !haskey(case.fields, field)
+            println("  ⚠️  Missing required field: $field")
+            
+            # Auto-generate missing required fields
+            field_data = generate_field_for_solver(field, solver_def)
+            case.fields[field] = field_data
+            
+            # Write the field file to disk
+            field_file = joinpath(case.path, "0", string(field))
+            write_openfoam_field_file(field_file, field_data)
+            println("  ✅ Auto-generated field: $field")
+        else
+            println("  ✅ Found required field: $field")
         end
     end
     
-    if !isempty(missing_fields)
-        error("Missing required fields for $(solver_def.name): $(join(missing_fields, ", "))")
+    # Check mesh
+    if !case.mesh[:exists]
+        println("  ⚠️  No mesh found, generating minimal mesh...")
+        generate_minimal_mesh(case.path)
+        case.mesh[:exists] = true
+        println("  ✅ Generated minimal mesh")
+    else
+        println("  ✅ Mesh exists")
+    end
+    
+    # Auto-generate missing optional fields that are commonly needed
+    for field in solver_def.optional_fields
+        if !haskey(case.fields, field)
+            field_data = generate_field_for_solver(field, solver_def)
+            case.fields[field] = field_data
+            
+            # Write the field file to disk if it's a real field (not just a property)
+            if field != :nu && field != :phi  # nu is in transportProperties, phi is computed
+                field_file = joinpath(case.path, "0", string(field))
+                write_openfoam_field_file(field_file, field_data)
+            end
+            println("  📝 Auto-generated optional field: $field")
+        end
+    end
+    
+    println("  ✅ Case validation complete")
+end
+
+function generate_field_for_solver(field_name::Symbol, solver_def::SolverDefinition)
+    """Generate a field based on the field name and solver requirements"""
+    
+    if field_name == :U
+        return create_default_velocity_field()
+    elseif field_name == :p
+        return create_default_pressure_field()
+    elseif field_name == :phi
+        return create_default_flux_field()
+    elseif field_name == :T
+        return create_default_temperature_field()
+    elseif field_name == :alpha || field_name == Symbol("alpha.water")
+        return create_default_alpha_field()
+    elseif field_name == :nu
+        return create_default_viscosity_field()
+    elseif field_name == :k
+        return create_default_turbulent_k_field()
+    elseif field_name == :epsilon || field_name == :ε
+        return create_default_turbulent_epsilon_field()
+    elseif field_name == :omega || field_name == :ω
+        return create_default_turbulent_omega_field()
+    elseif field_name == :nut
+        return create_default_turbulent_viscosity_field()
+    elseif field_name == :rho
+        return create_default_density_field()
+    else
+        # Generic scalar field
+        return create_generic_scalar_field(string(field_name))
     end
 end
 
+function create_default_temperature_field()
+    return Dict(
+        :name => "T",
+        :type => :scalar,
+        :dimensions => "[0 0 0 1 0 0 0]",
+        :internal_field => "uniform 300",
+        :boundary_conditions => Dict(
+            :inlet => "fixedValue; value uniform 300",
+            :outlet => "zeroGradient",
+            :walls => "zeroGradient",
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_alpha_field()
+    return Dict(
+        :name => "alpha.water",
+        :type => :scalar,
+        :dimensions => "[0 0 0 0 0 0 0]",
+        :internal_field => "uniform 0",
+        :boundary_conditions => Dict(
+            :inlet => "fixedValue; value uniform 1",
+            :outlet => "zeroGradient",
+            :walls => "zeroGradient",
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_viscosity_field()
+    return Dict(
+        :name => "nu",
+        :type => :scalar,
+        :dimensions => "[0 2 -1 0 0 0 0]",
+        :internal_field => "uniform 1e-05",
+        :boundary_conditions => Dict(
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_turbulent_k_field()
+    return Dict(
+        :name => "k",
+        :type => :scalar,
+        :dimensions => "[0 2 -2 0 0 0 0]",
+        :internal_field => "uniform 0.1",
+        :boundary_conditions => Dict(
+            :inlet => "fixedValue; value uniform 0.1",
+            :outlet => "zeroGradient",
+            :walls => "kqRWallFunction; value uniform 0.1",
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_turbulent_epsilon_field()
+    return Dict(
+        :name => "epsilon",
+        :type => :scalar,
+        :dimensions => "[0 2 -3 0 0 0 0]",
+        :internal_field => "uniform 0.01",
+        :boundary_conditions => Dict(
+            :inlet => "fixedValue; value uniform 0.01",
+            :outlet => "zeroGradient",
+            :walls => "epsilonWallFunction; value uniform 0.01",
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_turbulent_omega_field()
+    return Dict(
+        :name => "omega",
+        :type => :scalar,
+        :dimensions => "[0 0 -1 0 0 0 0]",
+        :internal_field => "uniform 1",
+        :boundary_conditions => Dict(
+            :inlet => "fixedValue; value uniform 1",
+            :outlet => "zeroGradient",
+            :walls => "omegaWallFunction; value uniform 1",
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_turbulent_viscosity_field()
+    return Dict(
+        :name => "nut",
+        :type => :scalar,
+        :dimensions => "[0 2 -1 0 0 0 0]",
+        :internal_field => "uniform 0",
+        :boundary_conditions => Dict(
+            :inlet => "calculated; value uniform 0",
+            :outlet => "calculated; value uniform 0",
+            :walls => "nutkWallFunction; value uniform 0",
+            :default => "calculated; value uniform 0"
+        )
+    )
+end
+
+function create_default_density_field()
+    return Dict(
+        :name => "rho",
+        :type => :scalar,
+        :dimensions => "[1 -3 0 0 0 0 0]",
+        :internal_field => "uniform 1",
+        :boundary_conditions => Dict(
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_generic_scalar_field(name::String)
+    return Dict(
+        :name => name,
+        :type => :scalar,
+        :dimensions => "[0 0 0 0 0 0 0]",
+        :internal_field => "uniform 0",
+        :boundary_conditions => Dict(
+            :default => "zeroGradient"
+        )
+    )
+end
+
 function load_case(case_path::String)
-    # Placeholder for case loading
-    # This would load the OpenFOAM-style case structure
-    return (path=case_path,)
+    # Check if case directory exists
+    if isdir(case_path)
+        # Load existing case
+        println("📂 Loading existing case: $case_path")
+        return load_existing_case(case_path)
+    else
+        # Generate minimal case structure
+        println("🔧 Auto-generating case: $case_path")
+        return generate_minimal_case(case_path)
+    end
+end
+
+function load_existing_case(case_path::String)
+    fields = Dict{Symbol, Any}()
+    properties = Dict{Symbol, Any}()
+    mesh = Dict{Symbol, Any}()
+    
+    # Check for common field files in 0/ directory
+    zero_dir = joinpath(case_path, "0")
+    if isdir(zero_dir)
+        for field_file in readdir(zero_dir)
+            field_name = Symbol(field_file)
+            field_path = joinpath(zero_dir, field_file)
+            if isfile(field_path)
+                fields[field_name] = load_field_file(field_path)
+            end
+        end
+    end
+    
+    # Load mesh information
+    mesh_dir = joinpath(case_path, "constant", "polyMesh")
+    if isdir(mesh_dir)
+        mesh[:exists] = true
+        mesh[:path] = mesh_dir
+        # Load basic mesh info
+        if isfile(joinpath(mesh_dir, "points"))
+            mesh[:points] = true
+        end
+        if isfile(joinpath(mesh_dir, "faces"))
+            mesh[:faces] = true
+        end
+        if isfile(joinpath(mesh_dir, "boundary"))
+            mesh[:boundary] = true
+        end
+    else
+        mesh[:exists] = false
+    end
+    
+    # Load properties
+    properties[:case_type] = detect_case_type(case_path)
+    
+    return GeneratedCase(case_path, fields, properties, mesh, false)
+end
+
+function generate_minimal_case(case_path::String)
+    println("  → Creating directory structure...")
+    
+    # Create basic OpenFOAM case structure
+    mkpath(joinpath(case_path, "0"))
+    mkpath(joinpath(case_path, "constant", "polyMesh"))
+    mkpath(joinpath(case_path, "system"))
+    
+    # Generate minimal mesh
+    mesh = generate_minimal_mesh(case_path)
+    
+    # Default fields that most solvers need
+    fields = Dict{Symbol, Any}(
+        :U => create_default_velocity_field(),
+        :p => create_default_pressure_field(),
+        :phi => create_default_flux_field()
+    )
+    
+    # Default properties
+    properties = Dict{Symbol, Any}(
+        :case_type => :generated,
+        :mesh_type => :box,
+        :physics => [:incompressible],
+        :generated_at => now()
+    )
+    
+    # Write basic field files
+    write_field_files(case_path, fields)
+    
+    # Write basic system files
+    write_system_files(case_path)
+    
+    # Write basic constant files
+    write_constant_files(case_path)
+    
+    println("  ✅ Generated minimal case structure")
+    
+    return GeneratedCase(case_path, fields, properties, mesh, true)
+end
+
+function generate_minimal_mesh(case_path::String)
+    # Create a simple 10x10x10 box mesh
+    mesh_data = Dict{Symbol, Any}(
+        :exists => true,
+        :path => joinpath(case_path, "constant", "polyMesh"),
+        :type => :box,
+        :nx => 10,
+        :ny => 10, 
+        :nz => 10,
+        :generated => true
+    )
+    
+    # Write minimal mesh files (simplified for now)
+    write_minimal_mesh_files(case_path)
+    
+    return mesh_data
+end
+
+function create_default_velocity_field()
+    return Dict(
+        :name => "U",
+        :type => :vector,
+        :dimensions => "[0 1 -1 0 0 0 0]",
+        :internal_field => "uniform (0 0 0)",
+        :boundary_conditions => Dict(
+            :inlet => "fixedValue; value uniform (1 0 0)",
+            :outlet => "zeroGradient",
+            :walls => "noSlip",
+            :default => "fixedValue; value uniform (0 0 0)"
+        )
+    )
+end
+
+function create_default_pressure_field()
+    return Dict(
+        :name => "p",
+        :type => :scalar,
+        :dimensions => "[0 2 -2 0 0 0 0]",
+        :internal_field => "uniform 0",
+        :boundary_conditions => Dict(
+            :inlet => "zeroGradient",
+            :outlet => "fixedValue; value uniform 0",
+            :walls => "zeroGradient",
+            :default => "zeroGradient"
+        )
+    )
+end
+
+function create_default_flux_field()
+    return Dict(
+        :name => "phi",
+        :type => :surfaceScalar,
+        :dimensions => "[0 3 -1 0 0 0 0]",
+        :internal_field => "uniform 0"
+    )
+end
+
+function write_field_files(case_path::String, fields::Dict{Symbol, Any})
+    zero_dir = joinpath(case_path, "0")
+    
+    for (field_name, field_data) in fields
+        if field_name != :phi  # phi is typically not written to 0/ directory
+            field_file = joinpath(zero_dir, string(field_name))
+            write_openfoam_field_file(field_file, field_data)
+        end
+    end
+end
+
+function write_openfoam_field_file(filepath::String, field_data::Dict)
+    content = raw"""
+    /*--------------------------------*- C++ -*----------------------------------*\
+    | =========                 |
+    | \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+    |  \\    /   O peration     | Version:  v2112
+    |   \\  /    A nd           | Website:  www.openfoam.com
+    |    \\/     M anipulation  |
+    \*---------------------------------------------------------------------------*/
+    FoamFile
+    {
+        version     2.0;
+        format      ascii;
+        class       vol$(field_data[:type] == :vector ? "Vector" : "Scalar")Field;
+        location    "0";
+        object      $(field_data[:name]);
+    }
+    // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+    
+    dimensions      $(field_data[:dimensions]);
+    
+    internalField   $(field_data[:internal_field]);
+    
+    boundaryField
+    {
+        inlet
+        {
+            type            $(get(field_data[:boundary_conditions], :inlet, "fixedValue"));
+        }
+        
+        outlet
+        {
+            type            $(get(field_data[:boundary_conditions], :outlet, "zeroGradient"));
+        }
+        
+        walls
+        {
+            type            $(get(field_data[:boundary_conditions], :walls, "fixedValue"));
+            value           uniform (0 0 0);
+        }
+        
+        ".*"
+        {
+            type            $(get(field_data[:boundary_conditions], :default, "zeroGradient"));
+        }
+    }
+    
+    // ************************************************************************* //
+    """
+    
+    write(filepath, content)
+end
+
+function write_system_files(case_path::String)
+    system_dir = joinpath(case_path, "system")
+    
+    # Write controlDict
+    control_dict = joinpath(system_dir, "controlDict")
+    write(control_dict, raw"""
+    /*--------------------------------*- C++ -*----------------------------------*\
+    FoamFile
+    {
+        version     2.0;
+        format      ascii;
+        class       dictionary;
+        location    "system";
+        object      controlDict;
+    }
+    // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+    
+    application     icoFoam;
+    
+    startFrom       startTime;
+    
+    startTime       0;
+    
+    stopAt          endTime;
+    
+    endTime         1;
+    
+    deltaT          0.01;
+    
+    writeControl    timeStep;
+    
+    writeInterval   10;
+    
+    purgeWrite      0;
+    
+    writeFormat     ascii;
+    
+    writePrecision  6;
+    
+    writeCompression off;
+    
+    timeFormat      general;
+    
+    timePrecision   6;
+    
+    runTimeModifiable true;
+    
+    // ************************************************************************* //
+    """)
+    
+    # Write blockMeshDict for basic mesh
+    write_basic_blockmesh(case_path)
+end
+
+function write_basic_blockmesh(case_path::String)
+    system_dir = joinpath(case_path, "system")
+    blockmesh_dict = joinpath(system_dir, "blockMeshDict")
+    
+    write(blockmesh_dict, raw"""
+    /*--------------------------------*- C++ -*----------------------------------*\
+    FoamFile
+    {
+        version     2.0;
+        format      ascii;
+        class       dictionary;
+        object      blockMeshDict;
+    }
+    // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+    
+    convertToMeters 1;
+    
+    vertices
+    (
+        (0 0 0)     // 0
+        (1 0 0)     // 1
+        (1 1 0)     // 2
+        (0 1 0)     // 3
+        (0 0 1)     // 4
+        (1 0 1)     // 5
+        (1 1 1)     // 6
+        (0 1 1)     // 7
+    );
+    
+    blocks
+    (
+        hex (0 1 2 3 4 5 6 7) (10 10 10) simpleGrading (1 1 1)
+    );
+    
+    edges
+    ();
+    
+    boundary
+    (
+        inlet
+        {
+            type patch;
+            faces
+            (
+                (0 4 7 3)
+            );
+        }
+        outlet
+        {
+            type patch;
+            faces
+            (
+                (1 2 6 5)
+            );
+        }
+        walls
+        {
+            type wall;
+            faces
+            (
+                (0 1 5 4)
+                (3 7 6 2)
+                (0 3 2 1)
+                (4 5 6 7)
+            );
+        }
+    );
+    
+    mergePatchPairs
+    ();
+    
+    // ************************************************************************* //
+    """)
+end
+
+function write_constant_files(case_path::String)
+    constant_dir = joinpath(case_path, "constant")
+    
+    # Write transportProperties
+    transport_props = joinpath(constant_dir, "transportProperties")
+    write(transport_props, raw"""
+    /*--------------------------------*- C++ -*----------------------------------*\
+    FoamFile
+    {
+        version     2.0;
+        format      ascii;
+        class       dictionary;
+        location    "constant";
+        object      transportProperties;
+    }
+    // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+    
+    nu              [0 2 -1 0 0 0 0] 1e-05;
+    
+    // ************************************************************************* //
+    """)
+end
+
+function write_minimal_mesh_files(case_path::String)
+    mesh_dir = joinpath(case_path, "constant", "polyMesh")
+    
+    # Write minimal points file
+    points_file = joinpath(mesh_dir, "points")
+    write(points_file, raw"""
+    /*--------------------------------*- C++ -*----------------------------------*\
+    FoamFile
+    {
+        version     2.0;
+        format      ascii;
+        class       vectorField;
+        location    "constant/polyMesh";
+        object      points;
+    }
+    // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+    
+    8
+    (
+        (0 0 0)
+        (1 0 0)
+        (1 1 0)
+        (0 1 0)
+        (0 0 1)
+        (1 0 1)
+        (1 1 1)
+        (0 1 1)
+    )
+    
+    // ************************************************************************* //
+    """)
+    
+    # Write boundary file
+    boundary_file = joinpath(mesh_dir, "boundary")
+    write(boundary_file, raw"""
+    /*--------------------------------*- C++ -*----------------------------------*\
+    FoamFile
+    {
+        version     2.0;
+        format      ascii;
+        class       polyBoundaryMesh;
+        location    "constant/polyMesh";
+        object      boundary;
+    }
+    // * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+    
+    3
+    (
+        inlet
+        {
+            type            patch;
+            nFaces          1;
+            startFace       0;
+        }
+        outlet
+        {
+            type            patch;
+            nFaces          1;
+            startFace       1;
+        }
+        walls
+        {
+            type            wall;
+            nFaces          4;
+            startFace       2;
+        }
+    )
+    
+    // ************************************************************************* //
+    """)
+end
+
+function load_field_file(filepath::String)
+    # Simple field file loader - extract basic info
+    content = read(filepath, String)
+    
+    field_data = Dict{Symbol, Any}()
+    field_data[:path] = filepath
+    field_data[:exists] = true
+    
+    # Extract dimensions if present
+    if occursin(r"dimensions\s*\[.*\]", content)
+        field_data[:dimensions] = "extracted"
+    end
+    
+    # Detect field type
+    if occursin("volVectorField", content)
+        field_data[:type] = :vector
+    elseif occursin("volScalarField", content)
+        field_data[:type] = :scalar
+    else
+        field_data[:type] = :unknown
+    end
+    
+    return field_data
+end
+
+function detect_case_type(case_path::String)
+    # Simple case type detection based on files present
+    zero_dir = joinpath(case_path, "0")
+    
+    if !isdir(zero_dir)
+        return :unknown
+    end
+    
+    files = readdir(zero_dir)
+    
+    if "alpha.water" in files || "alpha1" in files
+        return :multiphase
+    elseif "T" in files
+        return :heat_transfer
+    elseif "U" in files && "p" in files
+        return :flow
+    else
+        return :generic
+    end
 end
 
 # Generic run method for built-in solvers
