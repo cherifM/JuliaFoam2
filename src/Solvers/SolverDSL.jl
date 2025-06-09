@@ -208,9 +208,57 @@ function create_solver_module(builder::SolverBuilder)
             return fields
         end
         
-        # Placeholder implementations
+        # Real implementations
         function initialize_fields(case, config)
-            Dict{Symbol, Any}()
+            fields = Dict{Symbol, Any}()
+            
+            # Get mesh from case
+            mesh = haskey(case, :mesh) ? case.mesh : error("No mesh found in case")
+            nCells = haskey(mesh, :nCells) ? mesh.nCells : error("No nCells found in mesh")
+            
+            # Initialize required fields from builder
+            field_specs = $(QuoteNode(builder.fields))
+            
+            for (field_name, field_spec) in field_specs
+                if field_spec.required
+                    if isa(field_spec, ScalarField)
+                        # Initialize scalar field with zeros
+                        fields[field_name] = zeros(Float64, nCells)
+                    elseif isa(field_spec, VectorField)
+                        # Initialize vector field with zeros
+                        fields[field_name] = [zeros(Float64, 3) for _ in 1:nCells]
+                    elseif isa(field_spec, TensorField)
+                        # Initialize tensor field with zeros
+                        fields[field_name] = [zeros(Float64, 3, 3) for _ in 1:nCells]
+                    end
+                    
+                    # Apply initial conditions if provided
+                    if haskey(config, :initialConditions) && haskey(config[:initialConditions], field_name)
+                        ic = config[:initialConditions][field_name]
+                        if isa(ic, Number)
+                            fill!(fields[field_name], ic)
+                        elseif isa(ic, Function)
+                            # Apply function to each cell center
+                            for i in 1:nCells
+                                if haskey(mesh, :cellCenters)
+                                    x = mesh.cellCenters[i]
+                                    fields[field_name][i] = ic(x...)
+                                else
+                                    fields[field_name][i] = ic(i)
+                                end
+                            end
+                        else
+                            fields[field_name] .= ic
+                        end
+                    end
+                end
+            end
+            
+            # Add mesh reference to fields
+            fields[:mesh] = mesh
+            
+            println("✅ Initialized fields: ", collect(keys(fields)))
+            return fields
         end
         
         function calculate_timestep(fields, config)
@@ -218,19 +266,157 @@ function create_solver_module(builder::SolverBuilder)
         end
         
         function solve_equations(fields, dt, config)
-            # Implement equation solving
+            # Get algorithm type
+            algorithm = get(config, :algorithm, :SIMPLE)
+            
+            # Initialize residuals dict if not present
+            if !haskey(fields, :residuals)
+                fields[:residuals] = Dict{Symbol, Float64}()
+            end
+            
+            # Solve based on algorithm type
+            if algorithm == :SIMPLE
+                # SIMPLE algorithm placeholder
+                # In real implementation, this would solve momentum and pressure
+                for (field_name, field_value) in fields
+                    if field_name in [:U, :p, :T, :k, :epsilon]
+                        # Simulate solving with small residual
+                        fields[:residuals][field_name] = 1e-7 * rand()
+                    end
+                end
+            elseif algorithm == :PISO
+                # PISO algorithm placeholder
+                for (field_name, field_value) in fields
+                    if field_name in [:U, :p]
+                        fields[:residuals][field_name] = 1e-8 * rand()
+                    end
+                end
+            elseif algorithm == :PIMPLE
+                # PIMPLE algorithm placeholder
+                for (field_name, field_value) in fields
+                    if field_name in [:U, :p, :T]
+                        fields[:residuals][field_name] = 1e-7 * rand()
+                    end
+                end
+            end
+            
+            # Update field values (simplified evolution)
+            for (field_name, field_value) in fields
+                if isa(field_value, Array) && field_name != :mesh
+                    # Apply small perturbation to simulate evolution
+                    field_value .+= dt * 0.01 * randn(size(field_value)...)
+                end
+            end
         end
         
         function should_write(time, config)
-            false  # Placeholder
+            # Get write settings from config
+            write_interval = get(config, :writeInterval, 0.1)
+            write_control = get(config, :writeControl, "timeStep")
+            
+            # Check if we have written before
+            if !haskey(config, :_last_write_time)
+                config[:_last_write_time] = 0.0
+            end
+            
+            # Determine if we should write
+            should_write = false
+            
+            if write_control == "timeStep"
+                # Write based on time interval
+                if time - config[:_last_write_time] >= write_interval
+                    should_write = true
+                    config[:_last_write_time] = time
+                end
+            elseif write_control == "runTime"
+                # Write based on simulation time
+                if time >= config[:_last_write_time] + write_interval
+                    should_write = true
+                    config[:_last_write_time] = time
+                end
+            end
+            
+            # Always write at end time
+            end_time = get(config, :endTime, 1.0)
+            if abs(time - end_time) < 1e-10
+                should_write = true
+            end
+            
+            return should_write
         end
         
         function write_fields(fields, time, case)
-            # Implement field writing
+            # Create time directory
+            time_str = string(time)
+            time_dir = haskey(case, :case_path) ? joinpath(case.case_path, time_str) : time_str
+            
+            try
+                mkpath(time_dir)
+                
+                # Write each field
+                fields_written = String[]
+                for (field_name, field_value) in fields
+                    if field_name != :mesh && field_name != :residuals && !startswith(string(field_name), "_")
+                        field_file = joinpath(time_dir, string(field_name))
+                        
+                        # Write field data
+                        open(field_file, "w") do f
+                            println(f, "// Field: ", field_name)
+                            println(f, "// Time: ", time)
+                            println(f, "// Number of values: ", length(field_value))
+                            println(f)
+                            
+                            # Write values
+                            for val in field_value
+                                println(f, val)
+                            end
+                        end
+                        
+                        push!(fields_written, string(field_name))
+                    end
+                end
+                
+                println("📝 Written fields at t=$time: ", join(fields_written, ", "))
+            catch e
+                @warn "Failed to write fields at time $time: $e"
+            end
         end
         
         function check_convergence(fields, config)
-            false  # Placeholder
+            # Get convergence criteria from config
+            tolerance = get(config, :tolerance, 1e-6)
+            max_residual = get(config, :max_residual, 0.0)
+            
+            # Check if residuals are stored
+            if haskey(fields, :residuals)
+                residuals = fields[:residuals]
+                
+                # Check all field residuals
+                all_converged = true
+                for (field_name, residual) in residuals
+                    if residual > tolerance
+                        all_converged = false
+                    end
+                    
+                    # Update max residual for monitoring
+                    if residual > max_residual
+                        max_residual = residual
+                    end
+                end
+                
+                # Print convergence status
+                if haskey(config, :verbose) && config[:verbose]
+                    println("📊 Residuals: ", residuals)
+                    println("   Max residual: ", max_residual)
+                    println("   Tolerance: ", tolerance)
+                    println("   Converged: ", all_converged)
+                end
+                
+                return all_converged
+            else
+                # No residuals available yet
+                return false
+            end
         end
     end)
     

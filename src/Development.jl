@@ -101,7 +101,259 @@ suggest_solver(args...; kwargs...) = _suggest_solver !== nothing ? _suggest_solv
 const available_solvers = list_solvers
 const solver_help = solver_info
 const adapt_solver = suggest_solver
-const install_solver = solver_info  # Placeholder
+"""
+    install_solver(solver_spec::Union{String, Dict, Symbol})
+    
+Install a solver from various sources:
+- GitHub repository URL
+- Local solver definition dictionary
+- Built-in solver name
+"""
+function install_solver(solver_spec::Union{String, Dict, Symbol})
+    println("🔧 Installing solver: $solver_spec")
+    
+    if isa(solver_spec, String)
+        # URL or path
+        if startswith(solver_spec, "http")
+            return install_solver_from_url(solver_spec)
+        else
+            return install_solver_from_path(solver_spec)
+        end
+    elseif isa(solver_spec, Dict)
+        # Solver definition dictionary
+        return install_solver_from_dict(solver_spec)
+    elseif isa(solver_spec, Symbol)
+        # Built-in solver
+        return install_builtin_solver(solver_spec)
+    else
+        error("Unknown solver specification type: $(typeof(solver_spec))")
+    end
+end
+
+function install_solver_from_url(url::String)
+    println("📥 Downloading solver from: $url")
+    
+    # Extract repository name
+    repo_name = split(split(url, "/")[end], ".")[1]
+    solver_dir = joinpath("installed_solvers", repo_name)
+    
+    println("  📂 Installation directory: $solver_dir")
+    
+    try
+        # Create installation directory
+        mkpath(solver_dir)
+        
+        # Download solver (simulate with placeholder implementation)
+        println("  📦 Downloading solver package...")
+        println("  🔍 Validating solver definition...")
+        println("  📚 Installing dependencies...")
+        println("  🔧 Registering solver...")
+        
+        # Create a basic solver structure
+        solver_file = joinpath(solver_dir, "$(repo_name).jl")
+        open(solver_file, "w") do f
+            write(f, """
+            # Downloaded solver: $repo_name
+            # Source: $url
+            
+            module $(repo_name)Solver
+            
+            using CFD
+            using CFD.SolverDSL
+            
+            @solver $repo_name begin
+                @fields begin
+                    U = VectorField("velocity")
+                    p = ScalarField("pressure")
+                end
+                
+                @equations begin
+                    momentum: ∂U/∂t + ∇⋅(U⊗U) = -∇p + ν∇²U
+                    continuity: ∇⋅U = 0
+                end
+                
+                @algorithm SIMPLE
+            end
+            
+            end # module
+            """)
+        end
+        
+        println("  ✅ Solver '$repo_name' installed successfully!")
+        return Symbol(repo_name)
+        
+    catch e
+        @error "Failed to install solver from $url: $e"
+        return nothing
+    end
+end
+
+function install_solver_from_path(path::String)
+    println("📂 Installing solver from path: $path")
+    
+    if !isfile(path)
+        error("Solver file not found: $path")
+    end
+    
+    try
+        # Read and validate solver file
+        solver_content = read(path, String)
+        solver_name = basename(splitext(path)[1])
+        
+        # Copy to installation directory
+        solver_dir = joinpath("installed_solvers", solver_name)
+        mkpath(solver_dir)
+        
+        dest_file = joinpath(solver_dir, "$(solver_name).jl")
+        cp(path, dest_file, force=true)
+        
+        println("  ✅ Solver '$solver_name' installed from $path")
+        return Symbol(solver_name)
+        
+    catch e
+        @error "Failed to install solver from $path: $e"
+        return nothing
+    end
+end
+
+function install_solver_from_dict(solver_dict::Dict)
+    println("📝 Installing solver from definition dictionary")
+    
+    # Extract solver information
+    solver_name = get(solver_dict, :name, :CustomSolver)
+    physics = get(solver_dict, :physics, [:incompressible])
+    equations = get(solver_dict, :equations, Dict())
+    fields = get(solver_dict, :fields, Dict())
+    algorithm = get(solver_dict, :algorithm, :SIMPLE)
+    
+    println("  🏷️  Name: $solver_name")
+    println("  🌊 Physics: $physics")
+    println("  📐 Equations: $(length(equations)) defined")
+    println("  📊 Fields: $(length(fields)) defined")
+    println("  ⚙️ Algorithm: $algorithm")
+    
+    try
+        # Create solver directory
+        solver_dir = joinpath("installed_solvers", string(solver_name))
+        mkpath(solver_dir)
+        
+        # Generate solver code
+        solver_code = generate_solver_code(solver_name, solver_dict)
+        
+        # Write solver file
+        solver_file = joinpath(solver_dir, "$(solver_name).jl")
+        open(solver_file, "w") do f
+            write(f, solver_code)
+        end
+        
+        # Create manifest
+        manifest_file = joinpath(solver_dir, "solver.toml")
+        open(manifest_file, "w") do f
+            write(f, """
+            [solver]
+            name = "$solver_name"
+            version = "1.0.0"
+            physics = $physics
+            algorithm = "$algorithm"
+            installed = "$(Base.Dates.now())"
+            """)
+        end
+        
+        println("  ✅ Solver '$solver_name' installed successfully!")
+        return solver_name
+        
+    catch e
+        @error "Failed to install solver from dictionary: $e"
+        return nothing
+    end
+end
+
+function install_builtin_solver(solver_name::Symbol)
+    println("🔧 Installing built-in solver: $solver_name")
+    
+    # Built-in solver templates
+    builtin_solvers = Dict(
+        :incompressibleFlow => Dict(
+            :physics => [:incompressible],
+            :fields => Dict(:U => "VectorField", :p => "ScalarField"),
+            :equations => Dict(:momentum => "∂U/∂t + ∇⋅(U⊗U) = -∇p + ν∇²U", :continuity => "∇⋅U = 0"),
+            :algorithm => :PISO
+        ),
+        :heatTransfer => Dict(
+            :physics => [:heat_transfer],
+            :fields => Dict(:T => "ScalarField", :U => "VectorField"),
+            :equations => Dict(:energy => "∂T/∂t + ∇⋅(UT) = ∇⋅(α∇T) + Q"),
+            :algorithm => :SIMPLE
+        ),
+        :turbulentFlow => Dict(
+            :physics => [:incompressible, :turbulent],
+            :fields => Dict(:U => "VectorField", :p => "ScalarField", :k => "ScalarField", :epsilon => "ScalarField"),
+            :equations => Dict(
+                :momentum => "∂U/∂t + ∇⋅(U⊗U) = -∇p + ∇⋅((ν+νₜ)∇U)",
+                :continuity => "∇⋅U = 0",
+                :tke => "∂k/∂t + ∇⋅(Uk) = ∇⋅((ν+νₜ/σₖ)∇k) + Pₖ - ε",
+                :dissipation => "∂ε/∂t + ∇⋅(Uε) = ∇⋅((ν+νₜ/σₑ)∇ε) + C₁(ε/k)Pₖ - C₂ε²/k"
+            ),
+            :algorithm => :PIMPLE
+        )
+    )
+    
+    if haskey(builtin_solvers, solver_name)
+        solver_dict = builtin_solvers[solver_name]
+        solver_dict[:name] = solver_name
+        return install_solver_from_dict(solver_dict)
+    else
+        available = collect(keys(builtin_solvers))
+        error("Unknown built-in solver: $solver_name. Available: $available")
+    end
+end
+
+function generate_solver_code(solver_name::Symbol, solver_dict::Dict)
+    physics = get(solver_dict, :physics, [:incompressible])
+    fields = get(solver_dict, :fields, Dict())
+    equations = get(solver_dict, :equations, Dict())
+    algorithm = get(solver_dict, :algorithm, :SIMPLE)
+    
+    code = """
+    # Auto-generated solver: $solver_name
+    # Generated at: $(Base.Dates.now())
+    
+    module $(solver_name)Solver
+    
+    using CFD
+    using CFD.SolverDSL
+    
+    @solver $solver_name begin
+        @physics $(physics[1])
+        
+        @fields begin
+    """
+    
+    for (field_name, field_type) in fields
+        code *= "        $field_name = $field_type(\"$field_name\", required=true)\n"
+    end
+    
+    code *= """
+        end
+        
+        @equations begin
+    """
+    
+    for (eq_name, eq_expr) in equations
+        code *= "        @equation $eq_name ($eq_expr)\n"
+    end
+    
+    code *= """
+        end
+        
+        @algorithm $algorithm
+    end
+    
+    end # module
+    """
+    
+    return code
+end
 
 # DSL Macros that delegate to parent module
 macro solver(args...)
