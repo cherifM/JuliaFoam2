@@ -1,7 +1,7 @@
 #!/usr/bin/env julia
 
 # Comprehensive test runner for CFD.jl and enhanced terminal
-push!(LOAD_PATH, "src")
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
 
 println("""
 🧪 CFD.jl Comprehensive Test Suite

@@ -49,6 +49,21 @@ include("unit/test_config.jl")
         end
     end
     
+    # Terminal Tests
+    @testset "Enhanced Terminal Tests" begin
+        @testset "Basic Terminal Functionality" begin
+            include("terminal/test_enhanced_terminal.jl")
+        end
+        
+        @testset "MPI Detection" begin
+            include("terminal/test_mpi_detection.jl")
+        end
+        
+        @testset "Comprehensive Terminal Validation" begin
+            include("terminal/final_comprehensive_test.jl")
+        end
+    end
+    
     # Integration Tests
     @testset "Integration Tests" begin
         @testset "Basic Integration" begin

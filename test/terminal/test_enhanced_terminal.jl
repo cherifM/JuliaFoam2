@@ -1,7 +1,7 @@
 #!/usr/bin/env julia
 
 # Test script for enhanced CFD.jl terminal
-push!(LOAD_PATH, "src")
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
 
 println("🧪 Testing Enhanced CFD.jl Terminal")
 println("="^50)

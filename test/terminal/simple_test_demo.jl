@@ -1,5 +1,8 @@
 #!/usr/bin/env julia
 
+# Simple demonstration of the dual-mode architecture from test directory
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+
 """
 Simple demonstration of the dual-mode architecture.
 This bypasses some module loading issues and demonstrates the core functionality.

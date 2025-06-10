@@ -1,7 +1,7 @@
 #!/usr/bin/env julia
 
 # Final demonstration of the enhanced CFD.jl terminal
-push!(LOAD_PATH, "src")
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
 
 using CFD
 using CFD.CFDTerminal
