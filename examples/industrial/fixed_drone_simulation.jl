@@ -6,9 +6,8 @@
 println("🚁 Enhanced Drone CFD Simulation with Unicode DSL")
 println("=" ^50)
 
-# Load the enhanced framework
-include("../src/CFD.jl")
-using .CFD
+# Load the CFD framework
+using CFD
 using Dates
 
 # =============================================================================

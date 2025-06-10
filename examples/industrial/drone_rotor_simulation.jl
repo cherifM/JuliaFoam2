@@ -1,22 +1,10 @@
 # examples/drone_rotor_simulation.jl - Complete drone CFD simulation example
 
-using Pkg
-Pkg.activate(".")
-
 # Load the CFD framework
-include("../src/CFD.jl")
-using .CFD
-
-# Load the new drone simulation modules
-include("../src/Mesh/AMI.jl")
-include("../src/Mesh/MovingMesh.jl")
-include("../src/PostProcessing/VortexIdentification.jl")
-include("../src/Physics/RotorDynamics.jl")
-include("../src/Mesh/DroneMeshGenerator.jl")
-include("../src/IO/VTKOutput.jl")
-
-using .AMI, .MovingMesh, .VortexIdentification
-using .RotorDynamics, .DroneMeshGenerator, .VTKOutput
+using CFD
+using LinearAlgebra
+using StaticArrays
+using Printf
 
 function run_drone_simulation()
     println("=== 4-Blade Rotor Drone CFD Simulation ===")

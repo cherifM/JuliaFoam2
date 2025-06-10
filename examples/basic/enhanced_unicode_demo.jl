@@ -3,15 +3,11 @@
 # Enhanced Unicode DSL Demonstration
 # Shows the new mathematical notation capabilities of CFD.jl
 
-using Pkg
-Pkg.activate("../")
-
 println("🚀 CFD.jl Enhanced Unicode DSL Demonstration")
 println("=" ^50)
 
-# Include the enhanced CFD framework
-include("../src/CFD.jl")
-using .CFD
+# Load the CFD framework
+using CFD
 
 # =============================================================================
 # 1. Ultra-Concise Lid Driven Cavity Flow
