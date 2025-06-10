@@ -134,8 +134,25 @@ function show_system_status()
     end
     println("  • GPU: $gpu_status")
     
-    # Check MPI
-    mpi_status = haskey(ENV, "OMPI_COMM_WORLD_SIZE") ? "✓ MPI environment" : "❌ No MPI"
+    # Check MPI - improved detection
+    mpi_status = try
+        # Check if MPI is installed and available
+        run(`mpirun --version`)
+        if haskey(ENV, "OMPI_COMM_WORLD_SIZE")
+            "✓ MPI active ($(ENV["OMPI_COMM_WORLD_SIZE"]) processes)"
+        else
+            version_output = readchomp(`mpirun --version`)
+            version_line = split(version_output, '\n')[1]
+            version_match = match(r"Open MPI\) (\d+\.\d+\.\d+)", version_line)
+            if version_match !== nothing
+                "✓ MPI available (Open MPI $(version_match.captures[1]))"
+            else
+                "✓ MPI available (Open MPI installed)"
+            end
+        end
+    catch
+        "❌ No MPI"
+    end
     println("  • MPI: $mpi_status")
     
     if TERMINAL_STATE.unicode_mode
