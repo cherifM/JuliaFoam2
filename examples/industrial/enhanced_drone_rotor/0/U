@@ -1,10 +1,8 @@
 /*--------------------------------*- C++ -*----------------------------------*\
 | =========                 |                                                 |
-|  \      /  F ield         | CFD.jl: Enhanced Julia CFD Framework          |
-|   \    /   O peration     | Version:  2.0                                  |
-|    \  /    A nd           | Web:      https://github.com/your/CFD.jl      |
-|     \/     M anipulation  |                                                 |
+| Field: U                  | CFD.jl Drone Simulation                        |
 \*---------------------------------------------------------------------------*/
+
 FoamFile
 {
     version     2.0;
@@ -12,49 +10,44 @@ FoamFile
     class       volVectorField;
     object      U;
 }
-// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 dimensions      [0 1 -1 0 0 0 0];
 
-internalField   uniform (0 0 0);
+internalField   uniform (5 0 0);
 
 boundaryField
 {
     inlet
     {
-        type            zeroGradient;
+        type            fixedValue;
+        value           uniform (5 0 0);
     }
-
+    
     outlet
     {
         type            zeroGradient;
     }
-
-    wall
+    
+    walls
     {
-        type            zeroGradient;
+        type            noSlip;
+        value           uniform (0 0 0);
     }
-
+    
     top
     {
-        type            zeroGradient;
+        type            slip;
     }
-
+    
     bottom
     {
-        type            zeroGradient;
+        type            noSlip;
+        value           uniform (0 0 0);
     }
-
-    front
+    
+    drone_body
     {
-        type            zeroGradient;
+        type            noSlip;
+        value           uniform (0 0 0);
     }
-
-    back
-    {
-        type            zeroGradient;
-    }
-
 }
-
-// ************************************************************************* //

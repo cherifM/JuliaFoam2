@@ -10,15 +10,15 @@ using CFD.Numerics
 using LinearAlgebra
 using StaticArrays
 
-# Helper functions for field creation
+# Helper functions for field creation (using corrected API)
 function create_scalar_field(name::Symbol, mesh, data)
     bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
-    return CFDCore.Field{Float64, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+    return CFDCore.ScalarField(name, mesh, data, bcs, nothing, nothing)
 end
 
 function create_vector_field(name::Symbol, mesh, data)
     bcs = Dict{String, CFDCore.AbstractBoundaryCondition}()
-    return CFDCore.Field{SVector{3,Float64}, 3, typeof(mesh)}(name, mesh, data, bcs, nothing, nothing)
+    return CFDCore.VectorField(name, mesh, data, bcs, nothing, nothing)
 end
 
 # Import scientific_notation function

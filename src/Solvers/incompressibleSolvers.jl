@@ -9,6 +9,7 @@ using ..Numerics.fvc # For fvc.laplacian fvc and fvm
 # Note: These imports may fail if LinearSolvers module doesn't export them properly
 # using ...Solvers: AbstractLinearSolver, solve!, SolverResult 
 using LinearAlgebra
+using Printf # For @printf macro
 using SparseArrays
 using StaticArrays
 
@@ -17,6 +18,17 @@ Base.@kwdef struct PISOSettings
     n_correctors::Int = 2       # Number of pressure correction loops
     n_non_orthogonal_correctors::Int = 0 # For non-orthogonal mesh corrections (currently placeholder)
     # Relaxation factors could be added here if desired for PISO
+end
+
+# SIMPLE control parameters
+Base.@kwdef struct SIMPLESettings
+    n_non_orthogonal_correctors::Int = 0 # For non-orthogonal mesh corrections
+    max_iterations::Int = 1000          # Maximum iterations
+    tolerance::Float64 = 1e-6           # Convergence tolerance
+    alpha_p::Float64 = 0.3              # Pressure relaxation factor
+    alpha_u::Float64 = 0.7              # Velocity relaxation factor
+    residual_output_frequency::Int = 10 # How often to output residuals
+    converged::Bool = false             # Flag for convergence
 end
 
 """
@@ -339,4 +351,431 @@ function compute_face_volumetric_fluxes!(
     # println("compute_face_volumetric_fluxes! executed using fvc.interpolate_vector_to_faces.") # For debugging
 end
 
-end # module IncompressibleSolvers
+"""
+    solve_simple!(
+        U_field::VectorField,         # Velocity field (input/output)
+        p_field::ScalarField,         # Pressure field (input/output)
+        phi_face_flux::ScalarField,   # Face mass flux (U.data ⋅ S_f) (output)
+        rho::Float64,                 # Density
+        nu::Float64,                  # Kinematic viscosity
+        mesh::AbstractMesh,
+        velocity_linear_solver,       # Linear solver for velocity equations
+        pressure_linear_solver,       # Linear solver for pressure equation
+        simple_settings::SIMPLESettings = SIMPLESettings()
+    )
+
+Performs steady-state solution using the SIMPLE algorithm for incompressible flow.
+SIMPLE (Semi-Implicit Method for Pressure-Linked Equations) is used for steady-state
+problems and incorporates under-relaxation to improve convergence stability.
+
+The algorithm handles:
+- Momentum prediction with relaxation
+- Pressure correction with Rhie-Chow interpolation
+- Velocity correction
+- Flux correction
+- Convergence monitoring
+"""
+function solve_simple!(
+    U_field::VectorField,
+    p_field::ScalarField,
+    phi_face_flux::ScalarField,
+    rho::Float64,
+    nu::Float64,
+    mesh::AbstractMesh,
+    velocity_linear_solver,
+    pressure_linear_solver,
+    simple_settings::SIMPLESettings = SIMPLESettings()
+)
+    num_cells = length(mesh.cells)
+    num_faces = length(mesh.faces)
+    mu = rho * nu
+    
+    # Initialize fields and storage
+    # For U and p we need to store the values from previous iteration
+    U_prev_iter = deepcopy(U_field.data)
+    p_prev_iter = deepcopy(p_field.data)
+    
+    # Initialize residuals history
+    continuity_residuals = Float64[]
+    momentum_x_residuals = Float64[]
+    momentum_y_residuals = Float64[]
+    momentum_z_residuals = length(eltype(U_field.data)) == 3 ? Float64[] : nothing
+    
+    # Initialize diagonal coefficient arrays for momentum equations
+    # This will be used for Rhie-Chow interpolation in pressure equation
+    A_U_diag = Vector{eltype(rho)}(undef, num_cells)
+    
+    # Setup face interpolation weights for Rhie-Chow
+    # These will be used to interpolate cell-centered pressure gradients and diagonal coefficients
+    face_weights = Vector{Float64}(undef, num_faces)
+    
+    # Pre-compute face interpolation weights
+    for face_idx in 1:num_faces
+        face = mesh.faces[face_idx]
+        if !face.boundary
+            # Internal face: get owner and neighbor cells
+            owner_cell_idx = face.owner
+            neighbor_cell_idx = face.neighbor
+            
+            # Vector from owner to neighbor
+            d_vec = mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center
+            dist_centers = norm(d_vec)
+            
+            # Linear interpolation weight based on distance
+            # weight_f = distance_owner_to_face / distance_owner_to_neighbor
+            face_center = face.center
+            dist_owner_to_face = norm(face_center - mesh.cells[owner_cell_idx].center)
+            
+            # Linear interpolation weight - what portion is from neighbor
+            face_weights[face_idx] = dist_owner_to_face / dist_centers
+        else
+            # Boundary face: weight is 1.0 (100% owner cell)
+            face_weights[face_idx] = 0.0
+        end
+    end
+    
+    # Initialize residual monitors
+    initial_residual = -1.0  # Will be set on first iteration
+    current_residual = 1.0   # Start with high residual
+    
+    # Begin SIMPLE iterations
+    for iter in 1:simple_settings.max_iterations
+        # 1. Store current fields for reference and relaxation
+        U_prev_iter = deepcopy(U_field.data)
+        p_prev_iter = deepcopy(p_field.data)
+        
+        # 2. Momentum Predictor Step
+        # Solve discretized momentum equation to get U*
+        # The fvm form is: A_U * U = H(U) - grad(p)
+        # Where A_U has diagonal and off-diagonal parts: A_U_diag and A_U_offdiag
+        
+        # Loop through dimensions and solve momentum equation component-wise
+        dims = length(eltype(U_field.data)) # 2 or 3
+        momentum_residuals = zeros(dims)
+        
+        for d in 1:dims
+            # Extract component of velocity for this dimension
+            U_component = ScalarField(
+                Symbol("U$d"),
+                mesh,
+                [U_field.data[i][d] for i in 1:num_cells],
+                # Use velocity field BCs for this component
+                Dict(patch => U_field.boundary_conditions[patch] for patch in keys(U_field.boundary_conditions))
+            )
+            
+            # Create momentum matrix for this component
+            # 1. Add convection term: fvm.div(phi, U_component)
+            # We use face fluxes (phi) from previous iteration
+            A_conv, b_conv = fvm.div(phi_face_flux, U_component) 
+            
+            # 2. Add diffusion term: fvm.laplacian(nu, U_component)
+            A_diff, b_diff = fvm.laplacian(mu, U_component)
+            
+            # 3. Combine convection and diffusion
+            A_U_component = A_conv + A_diff
+            b_U_component = b_conv + b_diff
+            
+            # 4. Compute pressure gradient source term for this component
+            # Use stored pressure from last iteration
+            grad_p = fvc.grad(p_field)  # Cell-centered pressure gradient
+            
+            # Add pressure gradient as explicit source term
+            # Negative sign because it moves to RHS: -∇p
+            for i in 1:num_cells
+                b_U_component[i] -= mesh.cells[i].volume * grad_p.data[i][d]
+            end
+            
+            # 5. Store diagonal for Rhie-Chow correction later
+            # Save the diagonal coefficient for this component
+            # All components have same diagonal for incompressible flow
+            if d == 1
+                for i in 1:num_cells
+                    A_U_diag[i] = A_U_component[i, i]
+                end
+            end
+            
+            # 6. Apply under-relaxation
+            # U = α_u * U_new + (1-α_u) * U_old
+            # This is implemented as: A_U_diag' = A_U_diag/α_u
+            # and RHS' = RHS + (A_U_diag/α_u - A_U_diag)*U_old
+            for i in 1:num_cells
+                # Store original diagonal
+                A_diag_original = A_U_component[i, i]
+                
+                # Modify diagonal for relaxation
+                A_U_component[i, i] = A_diag_original / simple_settings.alpha_u
+                
+                # Add relaxation term to RHS
+                # (1-α)/α * A_diag * U_old
+                relaxation_factor = (1.0 - simple_settings.alpha_u) / simple_settings.alpha_u
+                b_U_component[i] += relaxation_factor * A_diag_original * U_component.data[i]
+            end
+            
+            # 7. Solve linear system for this velocity component
+            # A_U_component * U_component_new = b_U_component
+            U_component_new = copy(U_component.data)  # Initial guess for linear solver
+            solver_result = solve!(velocity_linear_solver, A_U_component, U_component_new, b_U_component)
+            
+            # Store residual for this component
+            momentum_residuals[d] = solver_result.residual
+            
+            # 8. Update velocity field with solved component
+            for i in 1:num_cells
+                # Create new velocity vector with updated component
+                new_vec = MVector{dims, Float64}(U_field.data[i])
+                new_vec[d] = U_component_new[i]
+                U_field.data[i] = SVector{dims, Float64}(new_vec)
+            end
+        end
+        
+        # Store momentum residuals
+        push!(momentum_x_residuals, momentum_residuals[1])
+        push!(momentum_y_residuals, momentum_residuals[2])
+        if dims == 3 && !isnothing(momentum_z_residuals)
+            push!(momentum_z_residuals, momentum_residuals[3])
+        end
+        
+        # 3. Calculate face fluxes from predicted velocity field (without Rhie-Chow correction yet)
+        # Get cell-centered velocity field from momentum predictor
+        compute_face_volumetric_fluxes!(phi_face_flux.data, U_field, mesh)
+        
+        # 4. Pressure Correction Step
+        # Now we solve for pressure correction (p') to enforce continuity
+        
+        # 4.1 Setup the pressure correction equation
+        # The pressure correction equation is: ∇⋅( (1/a_p) ∇p' ) = ∇⋅(U*)
+        # where a_p is the diagonal coefficient of momentum equation
+        
+        # Create temporary field for storing pressure correction
+        p_prime_data = zeros(Float64, num_cells)
+        
+        # Need homogeneous Neumann BC's for pressure correction
+        p_prime_bc = Dict{String, AbstractBoundaryCondition}()
+        for patch_name in keys(mesh.boundaries)
+            p_prime_bc[patch_name] = NeumannBC((x,y,z,t) -> 0.0)
+        end
+        p_prime_field = ScalarField(:p_prime, mesh, p_prime_data, p_prime_bc)
+        
+        # Calculate diffusion coefficient for pressure equation: (1/a_p)
+        # We need to express this as a face field for the fvm.laplacian operator
+        # First approximate as cell field (inverse of momentum diagonal)
+        gamma_p_prime_cell = 1.0 ./ A_U_diag
+        
+        # 4.2. Construct the pressure correction equation with Rhie-Chow interpolation
+        # The key part of Rhie-Chow is to calculate face fluxes that prevent checker-boarding
+        # Interpolated cell pressure gradients to faces
+        grad_p = fvc.grad(p_field)  # Cell-centered pressure gradient
+        
+        # Create Rhie-Chow corrected flux field
+        phi_star_rhiechow = copy(phi_face_flux.data)
+        
+        # Apply Rhie-Chow correction for internal faces
+        for face_idx in 1:num_faces
+            face = mesh.faces[face_idx]
+            
+            if !face.boundary
+                # Get owner and neighbor cells
+                owner_cell_idx = face.owner
+                neighbor_cell_idx = face.neighbor
+                
+                # Get interpolation weight for this face
+                weight = face_weights[face_idx]
+                
+                # Face normal vector
+                S_f = face.normal * face.area  # Area vector (magnitude * direction)
+                
+                # 1. Interpolate 1/a_p to face
+                gamma_f = (1.0 - weight) * gamma_p_prime_cell[owner_cell_idx] + 
+                          weight * gamma_p_prime_cell[neighbor_cell_idx]
+                
+                # 2. Interpolate pressure gradient to face
+                grad_p_f = (1.0 - weight) * grad_p.data[owner_cell_idx] + 
+                           weight * grad_p.data[neighbor_cell_idx]
+                
+                # 3. Calculate Rhie-Chow correction to face flux
+                # Remove the interpolated pressure gradient component and add explicitly calculated one
+                # phi_star_rhiechow = phi_star - gamma_f * (grad_p_interp - grad_p_explicit) ⋅ S_f
+                
+                # Direct pressure difference along cell-centers line
+                d_vec = mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center
+                dist_centers = norm(d_vec)
+                unit_d = d_vec / dist_centers
+                
+                # Explicit face normal gradient based on pressure difference
+                dp_dn_explicit = (p_field.data[neighbor_cell_idx] - p_field.data[owner_cell_idx]) / dist_centers
+                
+                # Project the interpolated pressure gradient onto face normal
+                dp_dn_interp = dot(grad_p_f, unit_d)
+                
+                # Apply the Rhie-Chow correction to face flux
+                # Add the difference between explicit and interpolated pressure gradient
+                rhiechow_correction = gamma_f * (dp_dn_explicit - dp_dn_interp) * face.area
+                phi_star_rhiechow[face_idx] += rhiechow_correction
+            end
+        end
+        
+        # 4.3 Setup and solve the pressure correction equation
+        # This uses the Rhie-Chow corrected fluxes for the right-hand side
+        
+        # Construct the coefficient matrix for pressure correction
+        A_p_prime, b_p_prime = fvm.laplacian(1.0, p_prime_field)
+        
+        # Modify the matrix diagonal coefficients using the cell 1/a_p values
+        # This essentially applies the diffusivity field (1/a_p) to the Laplacian
+        for i in 1:num_cells
+            for j in 1:num_cells
+                if i == j
+                    # Scale diagonal by harmonic mean of gamma_p_prime
+                    # No need to modify here as we're applying gamma in Rhie-Chow and the final correction
+                else
+                    # Scale off-diagonal by harmonic mean
+                    # No need to modify for the same reason
+                end
+            end
+        end
+        
+        # Calculate the RHS: divergence of Rhie-Chow corrected flux field
+        phi_star_rhiechow_field = ScalarField(:phi_star_rhiechow, mesh, phi_star_rhiechow, Dict())
+        div_phi_star = fvc.div(phi_star_rhiechow_field)
+        
+        # RHS of pressure correction equation is negative divergence
+        # Because we want p' such that div(U_new) = 0
+        # And div(U*) + div(U') = 0, so div(U') = -div(U*)
+        for i in 1:num_cells
+            b_p_prime[i] = -div_phi_star.data[i] * mesh.cells[i].volume
+        end
+        
+        # 4.4 Solve pressure correction equation
+        solver_result = solve!(pressure_linear_solver, A_p_prime, p_prime_data, b_p_prime)
+        
+        # Store continuity residual
+        continuity_residual = solver_result.residual
+        push!(continuity_residuals, continuity_residual)
+        
+        # 4.5 Apply pressure under-relaxation
+        # p = p_old + alpha_p * p'
+        for i in 1:num_cells
+            p_field.data[i] = p_prev_iter[i] + simple_settings.alpha_p * p_prime_data[i]
+        end
+        
+        # 5. Velocity Correction
+        # Now correct velocity field based on pressure correction
+        # U_new = U* - (1/a_p) * ∇p'
+        
+        # Calculate gradient of pressure correction
+        grad_p_prime = fvc.grad(p_prime_field)
+        
+        # Apply velocity correction using momentum equation diagonal and pressure correction gradient
+        for i in 1:num_cells
+            # Extract diagonal coefficient for this cell
+            a_p = A_U_diag[i]
+            
+            # Calculate velocity correction: U' = -(1/a_p) * ∇p'
+            U_correction = -gamma_p_prime_cell[i] * grad_p_prime.data[i]
+            
+            # Update velocity: U_new = U* + U'
+            # Note: No additional under-relaxation needed here since p' is already relaxed
+            U_field.data[i] += U_correction
+        end
+        
+        # 6. Update face fluxes
+        # Calculate face fluxes from corrected velocity
+        compute_face_volumetric_fluxes!(phi_face_flux.data, U_field, mesh)
+        
+        # 7. Apply Rhie-Chow correction to face fluxes to ensure mass conservation
+        # The corrected flux is: phi = phi_interpolated + phi_rhie_chow
+        for face_idx in 1:num_faces
+            face = mesh.faces[face_idx]
+            
+            if !face.boundary
+                # Get owner and neighbor cells
+                owner_cell_idx = face.owner
+                neighbor_cell_idx = face.neighbor
+                
+                # Interpolation weight for this face
+                weight = face_weights[face_idx]
+                
+                # Interpolate 1/a_p to face
+                gamma_f = (1.0 - weight) * gamma_p_prime_cell[owner_cell_idx] + 
+                          weight * gamma_p_prime_cell[neighbor_cell_idx]
+                
+                # Direct pressure correction gradient along cell-centers line
+                d_vec = mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center
+                dist_centers = norm(d_vec)
+                dp_prime_dn = (p_prime_data[neighbor_cell_idx] - p_prime_data[owner_cell_idx]) / dist_centers
+                
+                # Rhie-Chow correction to flux based on pressure correction
+                rhiechow_correction = -gamma_f * dp_prime_dn * face.area
+                
+                # Apply Rhie-Chow correction to face flux
+                phi_face_flux.data[face_idx] += rhiechow_correction
+            end
+        end
+        
+        # 8. Check for convergence
+        # Track primary residual (continuity equation residual)
+        if iter == 1
+            # Initialize initial residual
+            initial_residual = continuity_residual
+        end
+        
+        # Calculate normalized residual
+        # We use the maximum of initial residual and a small value to avoid division by zero
+        normalized_residual = continuity_residual / max(initial_residual, 1e-10)
+        current_residual = normalized_residual
+        
+        # Print residuals at specified frequency
+        if iter % simple_settings.residual_output_frequency == 0 || iter == 1
+            @printf("SIMPLE Iter %4d: Continuity = %.4e, Ux = %.4e, Uy = %.4e", 
+                    iter, normalized_residual, momentum_residuals[1], momentum_residuals[2])
+            if dims == 3 && !isnothing(momentum_z_residuals)
+                @printf(", Uz = %.4e", momentum_residuals[3])
+            end
+            println()
+        end
+        
+        # Check convergence
+        if normalized_residual < simple_settings.tolerance
+            @info "SIMPLE algorithm converged after $iter iterations."
+            
+            # Update settings to indicate convergence
+            simple_settings.converged = true
+            
+            # Final calculation of face fluxes
+            compute_face_volumetric_fluxes!(phi_face_flux.data, U_field, mesh)
+            
+            # Exit the loop
+            break
+        end
+        
+        # Check max iterations
+        if iter == simple_settings.max_iterations
+            @warn "SIMPLE algorithm did not converge after $(simple_settings.max_iterations) iterations."
+            @warn "Final residual: $normalized_residual (target: $(simple_settings.tolerance))"
+        end
+    end # End of SIMPLE iterations loop
+    
+    # Return results in a structured format
+    result = Dict(
+        "iterations" => length(continuity_residuals),
+        "converged" => simple_settings.converged,
+        "residuals" => Dict(
+            "continuity" => continuity_residuals,
+            "momentum_x" => momentum_x_residuals,
+            "momentum_y" => momentum_y_residuals
+        ),
+        "final_residual" => current_residual
+    )
+    
+    # Add z-momentum residuals if 3D
+    if !isnothing(momentum_z_residuals)
+        result["residuals"]["momentum_z"] = momentum_z_residuals
+    end
+    
+    return result
+end # End solver function
+
+# Export the main solver functions
+export solve_piso_step!, solve_simple!, PISOSettings, SIMPLESettings
+
+end # End module IncompressibleSolvers

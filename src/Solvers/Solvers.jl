@@ -4,6 +4,8 @@ module Solvers
 export AbstractSolver, AbstractLinearSolver, AbstractTimeStepper
 export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG
 export SIMPLE, PISO, PIMPLE
+export StandardPISOSolver, StandardSIMPLESolver
+export solve_timestep!, solve_steady!, set_fields!, set_linear_solvers!
 export ForwardEuler, BackwardEuler, CrankNicolson, RungeKutta4
 
 # Solver framework exports - User Interface
@@ -43,6 +45,9 @@ include("SolverRegistry.jl")
 include("SolverDSL.jl")
 include("UserInterface.jl")
 include("DeveloperTools.jl")
+
+# Remove include of non-existent standardSolvers.jl
+# include("standardSolvers.jl")
 using .SolverRegistry: REGISTERED_SOLVERS
 using .SolverDSL: @solver, @physics, @equation
 using .UserInterface: solve, list_solvers, solver_help, adapt_solver
@@ -64,9 +69,9 @@ using .ParallelSolvers
 include("gpuSolvers.jl")
 using .GPUSolvers
 
-# Include HPC-optimized solvers (with all optimizations)
-include("hpcOptimizedSolvers.jl")
-using .HPCOptimizedSolvers
+# Remove incomplete HPC-optimized solvers to prevent conflicts
+# include("hpcOptimizedSolvers.jl")
+# using .HPCOptimizedSolvers
 
 using LinearAlgebra
 using Printf
@@ -92,46 +97,20 @@ end
 # Re-export linear solver types
 export solve!, SolverResult, auto_select_solver
 
-# Re-export HPC-optimized solver types
-export HPCOptimizedPISO, HPCOptimizedSIMPLE, HPCPerformanceMonitor, OptimizedCFDSolver
-export run_hpc_benchmarks, setup_hpc_environment, analyze_hpc_performance, solve_steady!
+# Remove exports of incomplete HPC-optimized solver types
+# export HPCOptimizedPISO, HPCOptimizedSIMPLE, HPCPerformanceMonitor, OptimizedCFDSolver
+# export run_hpc_benchmarks, setup_hpc_environment, analyze_hpc_performance, solve_steady!
 
 # Abstract solver types
 abstract type AbstractSolver end
 abstract type AbstractTimeStepper <: AbstractSolver end
 abstract type AbstractCoupledSolver <: AbstractSolver end
 
-# Core solver types (temporary definitions - to be properly implemented)
-struct PISO <: AbstractSolver
-    dt::Float64
-    correctors::Int
-    tol::Float64
-    
-    function PISO(; dt::Float64=0.001, correctors::Int=2, tol::Float64=1e-6)
-        new(dt, correctors, tol)
-    end
-end
-
-struct SIMPLE <: AbstractSolver
-    relaxation_U::Float64
-    relaxation_p::Float64
-    tol::Float64
-    maxiter::Int
-    
-    function SIMPLE(; relaxation_U::Float64=0.7, relaxation_p::Float64=0.3, tol::Float64=1e-6, maxiter::Int=1000)
-        new(relaxation_U, relaxation_p, tol, maxiter)
-    end
-end
-
-struct PIMPLE <: AbstractSolver
-    outer_correctors::Int
-    inner_correctors::Int
-    tol::Float64
-    
-    function PIMPLE(; outer_correctors::Int=3, inner_correctors::Int=2, tol::Float64=1e-6)
-        new(outer_correctors, inner_correctors, tol)
-    end
-end
+# Remove duplicate solver type definitions - use the ones from IncompressibleSolvers
+# Note: PISO and SIMPLE are now provided by the CFD.jl main module through default_solver()
+# struct PISO <: AbstractSolver
+# struct SIMPLE <: AbstractSolver  
+# struct PIMPLE <: AbstractSolver
 
 # ============================================================================
 # CFD-Specific Matrix Assembly
@@ -186,201 +165,26 @@ end
 # Coupled Solvers with Advanced Linear Solvers
 # ============================================================================
 
-# Duplicate SIMPLE struct removed - already defined above
+# Remove duplicate solve! methods - proper implementations are in IncompressibleSolvers module
+# Use solve_simple! and solve_piso_step! from IncompressibleSolvers instead
 
-function solve!(solver::SIMPLE, 
-                U::CFDCore.VectorField, p::CFDCore.ScalarField, 
-                model::Physics.Incompressible,
-                Δt::Float64)
+# function solve!(solver::SIMPLE, 
+#                 U::CFDCore.VectorField, p::CFDCore.ScalarField, 
+#                 model::Physics.Incompressible,
+#                 Δt::Float64)
 
-    mesh = U.mesh
+# Commented out duplicate SIMPLE and PISO solve! methods
+# Use the verified implementations from IncompressibleSolvers module instead:
+# - solve_simple! for SIMPLE algorithm
+# - solve_piso_step! for PISO algorithm
 
-    # Momentum predictor
-    UEqn = Physics.momentum_equation(model, U, p, Δt)
-    
-    if solver.use_matrix_free
-        # Matrix-free approach
-        operator = FVMOperator(mesh, Numerics.UpwindInterpolation(), U.boundary_conditions)
-        n = length(mesh.cells) * 3  # 3 components
-        
-        # Define operator function
-        op_func = LinearSolvers.MatrixFreeOperator(n) do y, x
-            # Reshape to vector field
-            U_temp = reshape(x, 3, :)'
-            y_temp = similar(U_temp)
-            
-            # Apply operator
-            operator(y_temp, U_temp)
-            
-            # Reshape back
-            y .= vec(y_temp')
-        end
-        
-        # Get diagonal for preconditioner
-        get_diag = function(op)
-            # Approximate diagonal
-            diag = ones(n)
-            # Would compute actual diagonal here
-            return diag
-        end
-        
-        # Solve
-        b_vec = vec(UEqn.b')
-        x_vec = vec(U.data')
-        result = LinearSolvers.solve(solver.velocity_solver, op_func, b_vec, get_diag, x_vec)
-        
-        # Update velocity
-        U.data .= reshape(result.x, 3, :)'
-    else
-        # Standard matrix approach
-        A_momentum, b_momentum = assemble_system(UEqn)
-        
-        # Under-relax
-        relax!(A_momentum, solver.relaxation_factors[:U])
-        
-        # Solve each velocity component
-        for component in 1:3
-            indices = component:3:length(U.data)*3
-            result = LinearSolvers.solve(solver.velocity_solver, 
-                                        A_momentum[indices, indices], 
-                                        b_momentum[indices])
-            
-            for (i, idx) in enumerate(indices)
-                cell_idx = div(idx - 1, 3) + 1
-                U.data[cell_idx][component] = result.x[i]
-            end
-        end
-    end
+# These implementations in Solvers.jl are incomplete and conflict with the working versions
+# The proper implementations are in src/Solvers/incompressibleSolvers.jl
 
-    # Face fluxes
-    phi = interpolate_to_faces(U, mesh)
+# end  # End of commented SIMPLE solve!
 
-    # Pressure correction loop
-    for nonOrth in 1:solver.nNonOrthogonalCorrectors
-        # Assemble pressure equation
-        rAU = CFDCore.ScalarField(:rAU, mesh, 1.0 ./ diag(UEqn.A))
-        pEqn = Physics.pressure_correction_equation(model, U, p, rAU, Δt)
-        
-        A_pressure, b_pressure = assemble_system(pEqn)
-        
-        # Solve pressure correction
-        result = LinearSolvers.solve(solver.pressure_solver, A_pressure, b_pressure, p.data)
-        
-        # Under-relax pressure
-        p.data .+= solver.relaxation_factors[:p] * (result.x .- p.data)
-        
-        # Correct face fluxes
-        correct_fluxes!(phi, result.x, rAU, mesh)
-    end
-
-    # Momentum correction
-    gradP = Numerics.fvc.grad(p, Numerics.GaussGradient())
-    U.data .-= Δt * gradP.data
-
-    # Update boundary conditions
-    apply_boundary_conditions!(U)
-    apply_boundary_conditions!(p)
-end
-
-# Duplicate PISO struct removed - already defined above
-
-function solve!(solver::PISO, 
-                U::CFDCore.VectorField, p::CFDCore.ScalarField, 
-                model::Physics.Incompressible,
-                Δt::Float64)
-    """
-    Complete PISO algorithm implementation for incompressible flow
-    """
-    mesh = U.mesh
-    num_cells = length(mesh.cells)
-    
-    # 1. Momentum predictor step
-    U_matrices = Physics.momentum_equation(model, U, p, Δt)
-    
-    # Solve momentum equations to get U* (intermediate velocity)
-    U_star_data = Vector{SVector{3,Float64}}(undef, num_cells)
-    
-    for comp in 1:3
-        # Add pressure gradient to source term
-        grad_p = Numerics.fvc.grad(p, Numerics.GaussGradient())
-        grad_p_comp = [grad_p.data[i][comp] for i in 1:num_cells]
-        
-        # Modify source term: b = b - ∇p
-        b_modified = U_matrices[comp].b .- grad_p_comp
-        
-        # Solve: A * U_comp = b_modified
-        U_comp_solution = U_matrices[comp].A \ b_modified
-        
-        # Store component solution
-        for i in 1:num_cells
-            if comp == 1
-                U_star_data[i] = SVector(U_comp_solution[i], 0.0, 0.0)
-            elseif comp == 2
-                U_star_data[i] = SVector(U_star_data[i][1], U_comp_solution[i], 0.0)
-            else
-                U_star_data[i] = SVector(U_star_data[i][1], U_star_data[i][2], U_comp_solution[i])
-            end
-        end
-    end
-    
-    # Create U* field
-    U_star = CFDCore.VectorField(:U_star, mesh, U_star_data, U.boundary_conditions)
-    
-    # 2. PISO corrector loops
-    for corrector in 1:solver.nCorrectors
-        
-        # Calculate rAU = 1/A_diag from momentum matrix
-        rAU_data = zeros(Float64, num_cells)
-        for i in 1:num_cells
-            # Average diagonal coefficients from all components
-            diag_sum = 0.0
-            for comp in 1:3
-                diag_sum += U_matrices[comp].A[i, i]
-            end
-            rAU_data[i] = 3.0 / (diag_sum + 1e-12)  # Avoid division by zero
-        end
-        rAU = CFDCore.ScalarField(:rAU, mesh, rAU_data, Dict{String, CFDCore.AbstractBoundaryCondition}())
-        
-        # 3. Pressure correction equation: ∇·(rAU∇p') = ∇·U*
-        # Right-hand side: divergence of U*
-        div_U_star = Numerics.fvc.div(U_star, Numerics.CentralDifferencing())
-        
-        # Left-hand side: Laplacian with rAU coefficients
-        p_prime = CFDCore.ScalarField(:p_prime, mesh, zeros(num_cells), p.boundary_conditions)
-        
-        # Non-orthogonal correction loop
-        for nonOrth in 1:solver.nNonOrthogonalCorrectors
-            laplacian_p_prime = Numerics.fvm.laplacian(rAU, p_prime)
-            
-            # Solve: ∇·(rAU∇p') = ∇·U*
-            b_pressure = div_U_star.data
-            p_prime_solution = laplacian_p_prime.A \ b_pressure
-            
-            # Update p_prime
-            p_prime = CFDCore.ScalarField(:p_prime, mesh, p_prime_solution, p.boundary_conditions)
-        end
-        
-        # 4. Correct pressure: p = p + p'
-        p.data .+= p_prime.data
-        
-        # 5. Correct velocity: U = U* - rAU∇p'
-        grad_p_prime = Numerics.fvc.grad(p_prime, Numerics.GaussGradient())
-        
-        for i in 1:num_cells
-            U_correction = rAU.data[i] * grad_p_prime.data[i]
-            U.data[i] = U_star.data[i] - U_correction
-        end
-        
-        # Update U_star for next corrector loop
-        U_star.data .= U.data
-    end
-    
-    # Apply boundary conditions
-    apply_boundary_conditions!(U)
-    apply_boundary_conditions!(p)
-    
-    println("PISO algorithm completed with $(solver.nCorrectors) correctors")
-end
+# function solve!(solver::PISO, ...)  
+# end  # End of commented PISO solve!
 
 # ============================================================================
 # Parallel CFD Solver

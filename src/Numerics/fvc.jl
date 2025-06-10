@@ -21,30 +21,101 @@ function grad(field::ScalarField{TF_base, NF_idx, M_type}, scheme::AbstractGradi
     grad_data = [zero(SVector{N_dims, TF_base}) for _ in 1:num_cells]
 
     if scheme isa GaussGradient
-        face_interpolation_scheme = LinearInterpolation() # Or CentralDifferencing()
-        phi_f_values = fvc.interpolate(field, face_interpolation_scheme, current_time=current_time)
-
+        # Use Green-Gauss theorem for gradient calculation
+        
+        # Process internal faces 
         for f_idx in 1:num_faces
             face = mesh.faces[f_idx]
-            phi_at_face = phi_f_values[f_idx]
-            S_f_vec = face.normal * face.area
             
-            owner_idx = face.owner  # Already 1-based indexing
-            grad_data[owner_idx] = grad_data[owner_idx] + phi_at_face * S_f_vec
-            
-            if !face.boundary && face.neighbor >= 0
-                neighbor_idx = face.neighbor  # Already 1-based indexing
+            if !face.boundary && face.neighbor > 0
+                # Internal face - linear interpolation
+                owner_idx = face.owner
+                neighbor_idx = face.neighbor
+                
+                # Linear interpolation weight based on distance
+                g_f = face_distance_weight(face, mesh.cells[owner_idx], mesh.cells[neighbor_idx])
+                phi_at_face = g_f * field.data[owner_idx] + (1 - g_f) * field.data[neighbor_idx]
+                
+                S_f_vec = face.normal * face.area
+                
+                grad_data[owner_idx] = grad_data[owner_idx] + phi_at_face * S_f_vec
                 grad_data[neighbor_idx] = grad_data[neighbor_idx] - phi_at_face * S_f_vec
             end
         end
 
+        # Handle boundary faces with appropriate BCs
+        for (patch_name, faces_indices) in mesh.boundaries
+            if haskey(field.boundary_conditions, patch_name)
+                bc = field.boundary_conditions[patch_name]
+                
+                for f_idx in faces_indices
+                    face = mesh.faces[f_idx]
+                    owner_idx = face.owner
+                    
+                    # Get boundary value based on boundary condition type
+                    phi_b = if bc isa CFDCore.DirichletBC
+                        bc.value(face.center..., current_time)
+                    elseif bc isa CFDCore.NeumannBC
+                        # For zero gradient or fixed gradient, compute appropriate value
+                        field.data[owner_idx] + bc.gradient(face.center..., current_time) * 
+                            norm(face.center - mesh.cells[owner_idx].center)
+                    else
+                        # Default to field value for unknown BC types
+                        field.data[owner_idx]
+                    end
+                    
+                    S_f_vec = face.normal * face.area
+                    grad_data[owner_idx] = grad_data[owner_idx] + phi_b * S_f_vec
+                end
+            end
+        end
+
+        # Divide by cell volume to complete gradient calculation
         for i_cell in 1:num_cells
             if mesh.cells[i_cell].volume <= 0
                 error("Cell $(i_cell) has zero or negative volume: $(mesh.cells[i_cell].volume) for gradient calculation.")
             end
             grad_data[i_cell] = grad_data[i_cell] / mesh.cells[i_cell].volume
         end
-        
+    elseif scheme isa LeastSquaresGradient
+        # Implement least squares gradient reconstruction for better accuracy on non-orthogonal meshes
+        for cell_idx in 1:num_cells
+            cell = mesh.cells[cell_idx]
+            
+            # Build least squares system for this cell
+            A = zeros(TF_base, N_dims, N_dims)
+            b = zeros(TF_base, N_dims)
+            
+            # Add contributions from each neighbor
+            n_neighbors = 0
+            for f_idx in cell.faces
+                face = mesh.faces[f_idx]
+                
+                if face.boundary
+                    continue  # Skip boundary faces for now in LS reconstruction
+                end
+                
+                # Get neighbor cell
+                neighbor_idx = face.owner == cell_idx ? face.neighbor : face.owner
+                if neighbor_idx < 1
+                    continue  # Skip invalid neighbors
+                end
+                
+                # Vector from cell center to neighbor center
+                d_vec = mesh.cells[neighbor_idx].center - cell.center
+                w = 1.0 / norm(d_vec)  # Weight by inverse distance
+                
+                # Build normal equations components
+                A += w^2 * (d_vec * d_vec')
+                b += w^2 * d_vec * (field.data[neighbor_idx] - field.data[cell_idx])
+                n_neighbors += 1
+            end
+            
+            # Solve system if we have enough neighbors
+            if n_neighbors >= N_dims
+                grad_data[cell_idx] = SVector{N_dims, TF_base}(A \ b)
+            end
+        end
     else
         error("Unsupported gradient scheme: $(typeof(scheme)) in fvc.grad")
     end
@@ -84,36 +155,113 @@ function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, sch
     return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions, nothing, nothing)
 end
 
-# Specific implementation for CentralDifferencing scheme
-function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, scheme::CentralDifferencing) where {SVecTF<:SVector, NF, M<:AbstractMesh}
+# Specific implementation for CentralDifferencing scheme with proper face interpolation
+function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, scheme::CentralDifferencing; 
+            rhie_chow_data=nothing) where {SVecTF<:SVector, NF, M<:AbstractMesh}
     mesh = field.mesh
     n_cells = length(mesh.cells)
     TF = eltype(SVecTF)
     divergence_data = zeros(TF, n_cells)
 
-    for face in mesh.faces
+    for face_idx in 1:length(mesh.faces)
+        face = mesh.faces[face_idx]
         owner_idx = face.owner  # Already 1-based indexing
         
-        U_f = if face.neighbor >= 0 && !face.boundary
+        if !face.boundary && face.neighbor >= 0
             neighbor_idx = face.neighbor
-            0.5 * (field.data[owner_idx] + field.data[neighbor_idx])
-        else 
-            field.data[owner_idx]
-        end
-        
-        flux = dot(U_f, face.normal) * face.area
-        divergence_data[owner_idx] += flux
-        if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor
+            
+            # Standard interpolation of velocity to face
+            g_f = face_distance_weight(face, mesh.cells[owner_idx], mesh.cells[neighbor_idx])
+            U_f = g_f * field.data[owner_idx] + (1 - g_f) * field.data[neighbor_idx]
+            
+            # Apply Rhie-Chow correction if data is provided (for pressure-velocity coupling)
+            if !isnothing(rhie_chow_data) && haskey(rhie_chow_data, :p) && haskey(rhie_chow_data, :aP)
+                p = rhie_chow_data[:p]
+                aP = rhie_chow_data[:aP]
+                
+                # Face normal vector
+                n = normalize(face.normal)
+                
+                # Distance vector and magnitude
+                d_vec = mesh.cells[neighbor_idx].center - mesh.cells[owner_idx].center
+                δ = norm(d_vec)
+                
+                # Average 1/aP at face (harmonic mean)
+                aP_f = 2.0 / ((1.0/aP[owner_idx]) + (1.0/aP[neighbor_idx]))
+                
+                # Pressure difference
+                Δp = p[neighbor_idx] - p[owner_idx]
+                
+                # Rhie-Chow correction vector
+                correction = (1.0/aP_f) * (Δp/δ) * n
+                
+                # Apply correction to interpolated velocity
+                U_f -= correction
+            end
+            
+            # Calculate flux through face
+            flux = dot(U_f, face.normal) * face.area
+            
+            # Add to divergence
+            divergence_data[owner_idx] += flux
             divergence_data[neighbor_idx] -= flux
+        else 
+            # Boundary face handling
+            bc_patch_name = get_boundary_patch_name(face_idx, mesh)
+            
+            if !isempty(bc_patch_name) && haskey(field.boundary_conditions, bc_patch_name)
+                bc = field.boundary_conditions[bc_patch_name]
+                
+                # Get boundary velocity based on BC type
+                U_b = if bc isa CFDCore.DirichletBC
+                    # Fixed value BC
+                    SVector{length(field.data[1]), TF}(bc.value(face.center..., 0.0))
+                elseif bc isa CFDCore.NeumannBC
+                    # Zero gradient or fixed gradient
+                    field.data[owner_idx]
+                else
+                    # Default to field value
+                    field.data[owner_idx]
+                end
+                
+                flux = dot(U_b, face.normal) * face.area
+                divergence_data[owner_idx] += flux
+            else
+                # If no specific BC, use cell center value
+                flux = dot(field.data[owner_idx], face.normal) * face.area
+                divergence_data[owner_idx] += flux
+            end
         end
     end
 
+    # Scale by cell volume to get divergence
     for i in 1:n_cells
         divergence_data[i] /= mesh.cells[i].volume
     end
 
     return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions, nothing, nothing)
+end
+
+# Helper function to calculate face interpolation weight
+function face_distance_weight(face, owner_cell, neighbor_cell)
+    # Distance from owner to face center
+    d_owner = norm(face.center - owner_cell.center)
+    
+    # Distance from neighbor to face center
+    d_neighbor = norm(face.center - neighbor_cell.center)
+    
+    # Linear interpolation weight
+    return d_neighbor / (d_owner + d_neighbor)
+end
+
+# Helper function to get boundary patch name for a face
+function get_boundary_patch_name(face_idx, mesh)
+    for (patch_name, faces_indices) in mesh.boundaries
+        if face_idx in faces_indices
+            return patch_name
+        end
+    end
+    return ""
 end
 
 function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::AbstractLaplacianScheme; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}

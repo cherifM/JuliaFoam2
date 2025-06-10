@@ -1,0 +1,294 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  12
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    format      binary;
+    class       volVectorField;
+    location    "0";
+    object      cylindrical(U);
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 1 -1 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+boundaryField
+{
+    statorDuct
+    {
+        type            noSlip;
+    }
+    rotorDuct
+    {
+        type            movingWallVelocity;
+        value           uniform (0 0 0);
+    }
+    rotorBlades
+    {
+        type            movingWallVelocity;
+        value           uniform (0 0 0);
+    }
+    inlet
+    {
+        type            pressureInletOutletVelocity;
+        value           uniform (0 0 0);
+    }
+    outlet
+    {
+        type            pressureInletOutletVelocity;
+        value           uniform (0 0 0);
+    }
+    cyclicIn1
+    {
+        type            cyclic;
+    }
+    cyclicIn2
+    {
+        type            cyclic;
+    }
+    nonCoupleIn1
+    {
+        type            movingWallSlipVelocity;
+        value           uniform (0 0 0);
+    }
+    nonCoupleIn2
+    {
+        type            movingWallSlipVelocity;
+        value           uniform (0 0 0);
+    }
+    cyclicOut1
+    {
+        type            cyclic;
+    }
+    cyclicOut2
+    {
+        type            cyclic;
+    }
+    nonCoupleOut1
+    {
+        type            movingWallSlipVelocity;
+        value           uniform (0 0 0);
+    }
+    nonCoupleOut2
+    {
+        type            movingWallSlipVelocity;
+        value           uniform (0 0 0);
+    }
+    nonConformalCoupleIn0_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn0_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn30_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn30_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn60_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn60_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn90_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn90_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn120_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn120_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn150_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn150_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn180_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn180_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn210_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn210_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn240_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn240_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn270_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn270_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn300_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn300_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn330_on_nonCoupleIn1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleIn330_on_nonCoupleIn2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut0_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut0_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut30_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut30_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut60_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut60_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut90_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut90_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut120_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut120_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut150_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut150_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut180_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut180_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut210_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut210_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut240_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut240_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut270_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut270_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut300_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut300_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut330_on_nonCoupleOut1
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalCoupleOut330_on_nonCoupleOut2
+    {
+        type            nonConformalCyclic;
+    }
+    nonConformalError_on_nonCoupleIn1
+    {
+        type            nonConformalError;
+    }
+    nonConformalError_on_nonCoupleIn2
+    {
+        type            nonConformalError;
+    }
+    nonConformalError_on_nonCoupleOut1
+    {
+        type            nonConformalError;
+    }
+    nonConformalError_on_nonCoupleOut2
+    {
+        type            nonConformalError;
+    }
+}
+
+
+// ************************************************************************* //

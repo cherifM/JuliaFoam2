@@ -26,7 +26,7 @@ include("phase10_advanced_numerics.jl")
 function test_mesh_construction()
     try
         # Test basic mesh creation
-        mesh = create_unit_cube_mesh(5, 5, 5)
+        mesh = CFD.Utilities.create_unit_cube_mesh(5, 5, 5)
         println("✓ Unit cube mesh created successfully")
         return Dict("status" => "PASS", "details" => "Basic mesh construction working")
     catch e
@@ -38,9 +38,9 @@ end
 function test_field_operations()
     try
         # Test basic field operations
-        mesh = create_unit_cube_mesh(3, 3, 3)
+        mesh = CFD.Utilities.create_unit_cube_mesh(3, 3, 3)
         data = ones(Float64, length(mesh.cells))
-        field = ScalarField(:test, mesh, data, Dict{String, AbstractBoundaryCondition}())
+        field = CFD.CFDCore.ScalarField(:test, mesh, data, Dict{String, CFD.CFDCore.AbstractBoundaryCondition}())
         println("✓ Field operations working")
         return Dict("status" => "PASS", "details" => "Basic field operations working")
     catch e

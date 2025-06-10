@@ -1,10 +1,4 @@
 /*--------------------------------*- C++ -*----------------------------------*\
-| =========                 |                                                 |
-|  \      /  F ield         | CFD.jl: Enhanced Julia CFD Framework          |
-|   \    /   O peration     | Version:  2.0                                  |
-|    \  /    A nd           | Web:      https://github.com/your/CFD.jl      |
-|     \/     M anipulation  |                                                 |
-\*---------------------------------------------------------------------------*/
 FoamFile
 {
     version     2.0;
@@ -12,49 +6,44 @@ FoamFile
     class       volScalarField;
     object      k;
 }
-// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
 
 dimensions      [0 2 -2 0 0 0 0];
 
-internalField   uniform 0.1;
+internalField   uniform 0.375;
 
 boundaryField
 {
     inlet
     {
-        type            zeroGradient;
+        type            fixedValue;
+        value           uniform 0.375;
     }
-
+    
     outlet
     {
         type            zeroGradient;
     }
-
-    wall
+    
+    walls
     {
-        type            zeroGradient;
+        type            kqRWallFunction;
+        value           uniform 0.375;
     }
-
+    
     top
     {
-        type            zeroGradient;
+        type            slip;
     }
-
+    
     bottom
     {
-        type            zeroGradient;
+        type            kqRWallFunction;
+        value           uniform 0.375;
     }
-
-    front
+    
+    drone_body
     {
-        type            zeroGradient;
+        type            kqRWallFunction;
+        value           uniform 0.375;
     }
-
-    back
-    {
-        type            zeroGradient;
-    }
-
 }
-
-// ************************************************************************* //

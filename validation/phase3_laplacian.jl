@@ -2,6 +2,13 @@
 # Phase 3: Laplacian Operator and Diffusion
 # ============================================================================
 
+using CFD
+using CFD.CFDCore
+using CFD.Utilities
+using CFD.Numerics
+using LinearAlgebra
+using StaticArrays
+
 """
 Test 3.1: Laplacian Operator
 Test Laplacian calculation against analytical solutions
@@ -33,7 +40,7 @@ function test_laplacian_operator()
         
         # Test convenience laplacian function
         println("  Testing convenience laplacian function...")
-        test_results["laplacian_function_exists"] = isdefined(@__MODULE__, :laplacian)
+        test_results["laplacian_function_exists"] = hasmethod(CFD.Numerics.fvm.laplacian, Tuple{Any, Any})
         
         println("  ✓ Laplacian operators accessible")
         
