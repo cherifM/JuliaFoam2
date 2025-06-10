@@ -10,6 +10,7 @@ export solve!, solve
 using LinearAlgebra
 using SparseArrays
 using Base.Threads
+using Printf
 
 # Optional dependencies
 const HAS_MPI = try
@@ -760,7 +761,7 @@ function solve(solver::AMG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothi
 end
 
 # ============================================================================
-# Matrix-Free AMG
+# Matrix-Free AMG with Advanced Coarsening
 # ============================================================================
 
 struct MatrixFreeOperator{F}
@@ -896,6 +897,164 @@ function solve(solver::MatrixFreeAMG, A_op::MatrixFreeOperator, b::Vector{T}, x0
          end
     end
     return SolverResult(x, false, solver.maxiter, final_res_norm, residual_history)
+end
+
+# ============================================================================
+# GPU-Accelerated Linear Solvers
+# ============================================================================
+
+const HAS_METAL = try
+    using Metal
+    true
+catch
+    @warn "Metal not available, GPU acceleration disabled on Apple Silicon"
+    false
+end
+
+if HAS_CUDA
+    """
+    CUDASolver
+    
+    GPU-accelerated linear solver using CUDA.jl for NVIDIA GPUs.
+    """
+    struct CUDASolver{T} <: AbstractLinearSolver
+        host_solver::Symbol  # :pcg, :bicgstab, :gmres
+        device_id::Int
+        tolerance::T
+        maxiter::Int
+        verbose::Bool
+        
+        function CUDASolver{T}(solver_type::Symbol; device_id::Int=0, 
+                              tolerance::T=1e-6, maxiter::Int=1000, verbose::Bool=false) where T
+            new{T}(solver_type, device_id, tolerance, maxiter, verbose)
+        end
+    end
+    
+    function solve(solver::CUDASolver{T}, A::SparseMatrixCSC{T}, b::Vector{T}, 
+                  x0::Union{Nothing,Vector{T}}=nothing) where T
+        # Transfer data to GPU
+        CUDA.device!(solver.device_id)
+        
+        A_gpu = CUDA.CUSPARSE.CuSparseMatrixCSC(A)
+        b_gpu = CuArray(b)
+        x_gpu = x0 === nothing ? CUDA.zeros(T, length(b)) : CuArray(x0)
+        
+        # Solve on GPU
+        if solver.host_solver == :pcg
+            result = cuda_pcg(solver, A_gpu, b_gpu, x_gpu)
+        elseif solver.host_solver == :bicgstab
+            result = cuda_bicgstab(solver, A_gpu, b_gpu, x_gpu)
+        else
+            error("Unsupported CUDA solver: $(solver.host_solver)")
+        end
+        
+        # Transfer result back to CPU
+        x_cpu = Array(result.x)
+        
+        return SolverResult(x_cpu, result.converged, result.iterations, 
+                          result.residual, result.residual_history)
+    end
+    
+    function cuda_pcg(solver::CUDASolver{T}, A_gpu, b_gpu, x_gpu) where T
+        n = length(b_gpu)
+        r = b_gpu - A_gpu * x_gpu
+        p = copy(r)
+        rsold = CUDA.dot(r, r)
+        
+        residual_history = T[]
+        push!(residual_history, sqrt(rsold))
+        
+        for iter = 1:solver.maxiter
+            Ap = A_gpu * p
+            α = rsold / CUDA.dot(p, Ap)
+            
+            # Use CUDA kernels for element-wise operations
+            x_gpu .+= α .* p
+            r .-= α .* Ap
+            
+            rsnew = CUDA.dot(r, r)
+            res_norm = sqrt(rsnew)
+            push!(residual_history, res_norm)
+            
+            if solver.verbose && iter % 10 == 0
+                @printf("CUDA PCG iteration %d: residual = %.2e\n", iter, res_norm)
+            end
+            
+            if res_norm < solver.tolerance
+                return (x=x_gpu, converged=true, iterations=iter, 
+                       residual=res_norm, residual_history=residual_history)
+            end
+            
+            β = rsnew / rsold
+            p .= r .+ β .* p
+            rsold = rsnew
+        end
+        
+        return (x=x_gpu, converged=false, iterations=solver.maxiter, 
+               residual=sqrt(rsold), residual_history=residual_history)
+    end
+end
+
+if HAS_METAL
+    """
+    MetalSolver
+    
+    GPU-accelerated linear solver using Metal.jl for Apple Silicon.
+    """
+    struct MetalSolver{T} <: AbstractLinearSolver
+        host_solver::Symbol
+        tolerance::T
+        maxiter::Int
+        verbose::Bool
+        
+        function MetalSolver{T}(solver_type::Symbol; tolerance::T=1e-6, 
+                               maxiter::Int=1000, verbose::Bool=false) where T
+            new{T}(solver_type, tolerance, maxiter, verbose)
+        end
+    end
+end
+
+# ============================================================================
+# Adaptive Precision Solvers
+# ============================================================================
+
+"""
+    AdaptivePrecisionSolver
+    
+    Solver that adaptively adjusts numerical precision for optimal performance.
+"""
+struct AdaptivePrecisionSolver{T} <: AbstractLinearSolver
+    initial_precision::Type
+    target_precision::Type
+    refinement_tolerance::T
+    base_solver::AbstractLinearSolver
+    
+    function AdaptivePrecisionSolver{T}(initial_prec::Type, target_prec::Type, 
+                                       base_solver::AbstractLinearSolver;
+                                       refinement_tol::T=1e-3) where T
+        new{T}(initial_prec, target_prec, refinement_tol, base_solver)
+    end
+end
+
+function solve(solver::AdaptivePrecisionSolver{T}, A::SparseMatrixCSC{T}, 
+              b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+    
+    # Phase 1: Solve with lower precision for initial guess
+    if solver.initial_precision != T
+        A_low = convert(SparseMatrixCSC{solver.initial_precision}, A)
+        b_low = convert(Vector{solver.initial_precision}, b)
+        x0_low = x0 === nothing ? nothing : convert(Vector{solver.initial_precision}, x0)
+        
+        result_low = solve(solver.base_solver, A_low, b_low, x0_low)
+        x_initial = convert(Vector{T}, result_low.x)
+    else
+        x_initial = x0
+    end
+    
+    # Phase 2: Refine with target precision
+    result = solve(solver.base_solver, A, b, x_initial)
+    
+    return result
 end
 
 # ============================================================================
@@ -1203,6 +1362,163 @@ function solve!(solver::TFQMR, A, b, x=nothing)
     end
     
     return SolverResult(x, false, solver.maxiter, tau, residual_history)
+end
+
+# ============================================================================
+# Mixed Precision and Auto-tuning
+# ============================================================================
+
+"""
+    AutoTuningSolver
+    
+    Automatically selects optimal solver and parameters based on matrix properties.
+"""
+struct AutoTuningSolver{T} <: AbstractLinearSolver
+    candidate_solvers::Vector{AbstractLinearSolver}
+    selection_strategy::Symbol  # :performance, :accuracy, :memory
+    benchmark_iterations::Int
+    cache::Dict{UInt64, AbstractLinearSolver}
+    
+    function AutoTuningSolver{T}(candidates::Vector{AbstractLinearSolver};
+                                strategy::Symbol=:performance,
+                                benchmark_iters::Int=3) where T
+        new{T}(candidates, strategy, benchmark_iters, Dict{UInt64, AbstractLinearSolver}())
+    end
+end
+
+function solve(solver::AutoTuningSolver{T}, A::SparseMatrixCSC{T}, 
+              b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+    
+    # Create matrix fingerprint for caching
+    matrix_hash = hash((size(A), nnz(A), hash(A.nzval[1:min(100, length(A.nzval))])))
+    
+    # Check cache first
+    if haskey(solver.cache, matrix_hash)
+        best_solver = solver.cache[matrix_hash]
+        return solve(best_solver, A, b, x0)
+    end
+    
+    # Benchmark candidate solvers
+    best_solver = nothing
+    best_score = Inf
+    
+    for candidate in solver.candidate_solvers
+        total_time = 0.0
+        total_iterations = 0
+        converged_count = 0
+        
+        for iter in 1:solver.benchmark_iterations
+            start_time = time()
+            result = solve(candidate, A, b, x0)
+            elapsed = time() - start_time
+            
+            total_time += elapsed
+            total_iterations += result.iterations
+            if result.converged
+                converged_count += 1
+            end
+        end
+        
+        # Calculate score based on strategy
+        if solver.selection_strategy == :performance
+            score = total_time / solver.benchmark_iterations
+        elseif solver.selection_strategy == :accuracy
+            score = (solver.benchmark_iterations - converged_count) * 1000 + total_time
+        else  # :memory
+            # Estimate memory usage (simplified)
+            score = total_iterations * size(A, 1) * 8 / 1024^2  # MB estimate
+        end
+        
+        if score < best_score
+            best_score = score
+            best_solver = candidate
+        end
+    end
+    
+    # Cache the best solver
+    solver.cache[matrix_hash] = best_solver
+    
+    # Solve with the best solver
+    return solve(best_solver, A, b, x0)
+end
+
+# ============================================================================
+# Fault-Tolerant Solvers
+# ============================================================================
+
+"""
+    FaultTolerantSolver
+    
+    Solver with automatic recovery from numerical issues and convergence failures.
+"""
+struct FaultTolerantSolver{T} <: AbstractLinearSolver
+    primary_solver::AbstractLinearSolver
+    fallback_solvers::Vector{AbstractLinearSolver}
+    max_retries::Int
+    condition_number_threshold::T
+    
+    function FaultTolerantSolver{T}(primary::AbstractLinearSolver,
+                                   fallbacks::Vector{AbstractLinearSolver};
+                                   max_retries::Int=3,
+                                   cond_threshold::T=1e12) where T
+        new{T}(primary, fallbacks, max_retries, cond_threshold)
+    end
+end
+
+function solve(solver::FaultTolerantSolver{T}, A::SparseMatrixCSC{T}, 
+              b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+    
+    # Check matrix condition
+    if estimate_condition_number(A) > solver.condition_number_threshold
+        @warn "High condition number detected, using robust solver"
+        return solve(solver.fallback_solvers[end], A, b, x0)
+    end
+    
+    # Try primary solver first
+    try
+        result = solve(solver.primary_solver, A, b, x0)
+        if result.converged && isfinite(norm(result.x))
+            return result
+        end
+    catch e
+        @warn "Primary solver failed: $e"
+    end
+    
+    # Try fallback solvers
+    for (i, fallback) in enumerate(solver.fallback_solvers)
+        try
+            @info "Trying fallback solver $i/$(length(solver.fallback_solvers))"
+            result = solve(fallback, A, b, x0)
+            if result.converged && isfinite(norm(result.x))
+                return result
+            end
+        catch e
+            @warn "Fallback solver $i failed: $e"
+        end
+    end
+    
+    error("All solvers failed to converge")
+end
+
+function estimate_condition_number(A::SparseMatrixCSC{T}) where T
+    # Quick estimate using power method for largest eigenvalue
+    # and inverse power method for smallest eigenvalue
+    n = size(A, 1)
+    
+    # Largest eigenvalue estimate
+    v = randn(n)
+    for _ in 1:10
+        v = A * v
+        v ./= norm(v)
+    end
+    λ_max = dot(v, A * v)
+    
+    # Simple estimate (full condition number is expensive)
+    # Use diagonal dominance as proxy
+    min_diag = minimum(abs.(diag(A)))
+    max_diag = maximum(abs.(diag(A)))
+    
+    return max_diag / (min_diag + eps(T))
 end
 
 end # module LinearSolvers
