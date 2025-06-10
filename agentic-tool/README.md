@@ -1,18 +1,29 @@
-# CFD_LLM: Agentic CFD Tool
+# Enhanced CFD_LLM v2.1.0: Next-Generation Agentic CFD Tool
 
-An intelligent agentic system for computational fluid dynamics (CFD) that dynamically interfaces with the latest CFD.jl implementation and provides AI-powered assistance for boundary condition generation, solver configuration, and physics analysis.
+🚀 **AI-Powered CFD Revolution** - An advanced intelligent agentic system fully integrated with CFD.jl v2.1.0 that provides expert-level AI assistance, automated code generation, HPC optimization, and advanced physics validation for computational fluid dynamics simulations.
 
-## 🌟 Latest Updates - Enhanced for Current CFD.jl
+## ⚡ Latest v2.1.0 Enhancements - Next-Generation CFD AI
 
-This tool has been **completely updated** to work with the current CFD.jl implementation featuring:
+**Completely redesigned** for CFD.jl v2.1.0 with revolutionary AI capabilities:
 
-- ✅ **13+ Production Solvers**: Full integration with CFD.jl SolverRegistry (PISO, SIMPLE, PIMPLE, interFoam, rhoPimpleFoam, sonicFoam, etc.)
-- ✅ **Auto-Case Generation**: Leverages CFD.jl's automatic case generation capabilities
-- ✅ **Dual-Mode Architecture**: Supports both user-friendly and developer interfaces
-- ✅ **HPC Optimizations**: Takes advantage of CFD.jl's built-in 3-7x performance improvements
-- ✅ **50+ Boundary Conditions**: Complete knowledge base of current CFD.jl BC types
-- ✅ **Physics Type System**: Integration with CFD.jl's physics type system
-- ✅ **Development Module**: Access to CFD.jl's advanced development tools
+### 🧠 AI-Powered Automation
+- ✅ **@solve_with_ai**: Complete simulation generation from natural language
+- ✅ **@optimize_with_ai**: Automated code optimization with HPC awareness
+- ✅ **GPU/MPI Detection**: Automatic hardware capability detection and optimization
+- ✅ **Physics Validation**: Real-time AI-powered physics consistency checking
+
+### 🚀 CFD.jl v2.1.0 Integration
+- ✅ **13+ Production Solvers**: Full SolverRegistry integration (PISO, SIMPLE, PIMPLE, interFoam, etc.)
+- ✅ **HPC Acceleration**: 3-7x performance improvements with automatic optimization
+- ✅ **Monitoring Integration**: SolverMonitoring.jl integration with real-time convergence
+- ✅ **VTK Output**: Seamless ParaView visualization pipeline
+- ✅ **Development Tools**: Access to CFD.jl's advanced development framework
+
+### 🎯 Enhanced User Experience  
+- ✅ **Natural Language Interface**: Describe problems in plain English
+- ✅ **Auto-Execution**: Safe automatic code execution with validation
+- ✅ **Performance Recommendations**: AI-powered optimization suggestions
+- ✅ **Hardware Awareness**: GPU (CUDA) and MPI automatic detection
 
 ## 🌟 Core Features
 
@@ -47,43 +58,51 @@ Pkg.activate("agentic-tool")
 Pkg.instantiate()
 ```
 
-### Basic Usage
+### Enhanced v2.1.0 Usage
 
 ```julia
 using CFD_LLM
 
-# Option 1: Initialize with OpenRouter (recommended)
+# Initialize with enhanced configuration
 initialize_with_openrouter("your-api-key", model="anthropic/claude-3-sonnet")
 
-# Option 2: Initialize with local LLM
-initialize_with_local("http://localhost:11434/api/generate", model="llama2:70b")
-
-# Check current CFD.jl integration
-capabilities = CFD_LLM.CFDInterface.list_current_cfd_capabilities()
-println("Available solvers: ", length(CFD_LLM.CFDInterface.get_available_solvers()))
-
-# Generate current CFD.jl boundary conditions
-wall_bc = @extend """
-Create a no-slip wall boundary condition using current CFD.jl @bc DSL:
-- Wall with sinusoidal temperature: T = 300 + 50*sin(2π*t/10)
-- Use modern CFD.jl boundary condition patterns
+# 🚀 NEW: Complete AI-Powered Simulation Generation
+simulation = @solve_with_ai """
+Create a lid-driven cavity flow simulation:
+- Reynolds number 1000
+- 1m × 1m domain 
+- Use HPC optimizations
+- Include monitoring and VTK output
 """
 
-# Generate code using current CFD.jl SolverRegistry
-solver_demo = @generate """
-Create a complete CFD workflow using current CFD.jl features:
-- Use CFD.solve() with auto-case generation
-- Demonstrate the SolverRegistry system
-- Show HPC optimization features (enabled by default)
-- Include solver information retrieval
+# 🔧 NEW: AI-Powered Code Optimization  
+optimized = @optimize_with_ai """
+using CFD
+for i in 1:1000
+    solve_momentum_equation(U, p)
+end
 """
 
-# Ask for physics advice with current context
+# 🧠 Enhanced Physics Consultation
 advice = @ask """
-Using the current CFD.jl implementation with 13+ solvers available,
-which solver would be best for LES of turbulent flow around a cylinder?
-Consider the PISO, SIMPLE, PIMPLE, and pimpleFoam options.
+My CFD.jl turbulent flow simulation shows poor convergence.
+What optimizations should I apply for better performance?
 """
+
+# 📊 NEW: Get Performance Recommendations
+recommendations = get_performance_recommendations("large-scale heat transfer")
+
+# 🔍 NEW: Hardware Capability Detection
+println("GPU Available: $(CFD_LLM.GPU_AVAILABLE[])")
+println("MPI Available: $(CFD_LLM.MPI_AVAILABLE[])")
+
+# 🎯 Enhanced Code Generation with Validation
+boundary_condition = @generate """
+Heat flux boundary condition with time-varying temperature
+"""
+
+# 🧪 NEW: Physics Validation
+validation = validate_with_physics("incompressible flow", generated_code)
 ```
 
 ## 🏗️ Architecture

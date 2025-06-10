@@ -181,14 +181,19 @@ function add_boundary_condition_types!(knowledge::PhysicsKnowledge)
 end
 
 function add_solver_concepts!(knowledge::PhysicsKnowledge)
+    # Enhanced CFD.jl solver integration
     add_concept!(knowledge, :piso_algorithm,
         type=:solver_type,
         units="dimensionless",
-        description="Pressure-Implicit Split-Operator algorithm",
+        description="CFD.jl PISO algorithm with HPC optimizations",
         properties=Dict(
             :pressure_velocity_coupling => true,
             :predictor_corrector => true,
-            :suitable_for => [:incompressible, :transient]
+            :suitable_for => [:incompressible, :transient],
+            :cfd_jl_implementation => "PISOAlgorithm",
+            :hpc_optimized => true,
+            :gpu_acceleration => true,
+            :mpi_parallel => true
         ),
         constraints=Constraint[]
     )
@@ -196,11 +201,14 @@ function add_solver_concepts!(knowledge::PhysicsKnowledge)
     add_concept!(knowledge, :simple_algorithm,
         type=:solver_type,
         units="dimensionless",
-        description="Semi-Implicit Method for Pressure-Linked Equations",
+        description="CFD.jl SIMPLE algorithm with enhanced convergence",
         properties=Dict(
             :pressure_velocity_coupling => true,
             :steady_state => true,
-            :suitable_for => [:incompressible, :steady]
+            :suitable_for => [:incompressible, :steady],
+            :cfd_jl_implementation => "SIMPLEAlgorithm",
+            :hpc_optimized => true,
+            :monitoring_enabled => true
         ),
         constraints=Constraint[]
     )
@@ -208,10 +216,56 @@ function add_solver_concepts!(knowledge::PhysicsKnowledge)
     add_concept!(knowledge, :pimple_algorithm,
         type=:solver_type,
         units="dimensionless",
-        description="PISO-SIMPLE hybrid algorithm",
+        description="CFD.jl PIMPLE algorithm for robust transient flows",
         properties=Dict(
             :pressure_velocity_coupling => true,
-            :suitable_for => [:incompressible, :transient, :large_time_steps]
+            :suitable_for => [:incompressible, :transient, :large_time_steps],
+            :cfd_jl_implementation => "PIMPLEAlgorithm",
+            :adaptive_time_stepping => true,
+            :convergence_monitoring => true
+        ),
+        constraints=Constraint[]
+    )
+    
+    # Add modern CFD.jl solver types
+    add_concept!(knowledge, :icofoam_solver,
+        type=:solver_type,
+        units="dimensionless",
+        description="CFD.jl icoFoam - transient incompressible flow",
+        properties=Dict(
+            :physics_type => :incompressible,
+            :time_scheme => :transient,
+            :cfd_jl_name => "icoFoam",
+            :suitable_for => [:laminar, :low_re, :transient],
+            :hpc_optimized => true
+        ),
+        constraints=Constraint[]
+    )
+    
+    add_concept!(knowledge, :simplefoam_solver,
+        type=:solver_type,
+        units="dimensionless",
+        description="CFD.jl simpleFoam - steady incompressible flow",
+        properties=Dict(
+            :physics_type => :incompressible,
+            :time_scheme => :steady,
+            :cfd_jl_name => "simpleFoam",
+            :suitable_for => [:turbulent, :steady_state],
+            :monitoring_enabled => true
+        ),
+        constraints=Constraint[]
+    )
+    
+    add_concept!(knowledge, :hpc_optimization,
+        type=:enhancement,
+        units="dimensionless",
+        description="CFD.jl HPC performance optimizations",
+        properties=Dict(
+            :performance_gain => "3-7x speedup",
+            :vectorization => true,
+            :cache_optimization => true,
+            :memory_layout => "optimized",
+            :parallel_assembly => true
         ),
         constraints=Constraint[]
     )
