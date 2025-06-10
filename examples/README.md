@@ -1,6 +1,6 @@
 # CFD.jl Examples
 
-This directory contains comprehensive examples demonstrating the enhanced CFD.jl ecosystem with OpenFOAM-like functionality and automatic domain-specific optimizations.
+This directory contains comprehensive examples demonstrating the enhanced CFD.jl ecosystem with OpenFOAM-like functionality, enhanced terminal interface, and automatic domain-specific optimizations.
 
 ## Directory Structure
 
@@ -22,21 +22,43 @@ examples/
 using Pkg
 Pkg.activate(".")  # Activate the CFD.jl environment
 using CFD
+using CFD.CFDTerminal  # Enhanced terminal interface
+```
+
+### Enhanced Terminal Interface ✨ NEW! ✨
+
+Launch the enhanced terminal for mathematical CFD operations:
+
+```julia
+CFDTerminal.start()
+
+CFD∇📊 » unicode on          # Enable mathematical notation
+CFD∇📊 » monitor on          # Enable performance tracking
+CFD∇📊 » status              # Check system (GPU: RTX 3060, MPI: Open MPI 4.1.6)
+CFD∇📊 » list detailed       # Beautiful solver information with equations
+CFD∇📊 » info icoFoam        # Mathematical equations: ∇⋅u = 0, ∂u/∂t + u⋅∇u = -∇p + ν∇²u
+CFD∇📊 » ∇ velocity.dat      # Mathematical operations on field data
+CFD∇📊 » solve cavity solver=:icoFoam  # Enhanced simulation with monitoring
 ```
 
 ### Running Examples
 
-1. **Start with basic examples**:
+1. **Test enhanced terminal**:
+   ```bash
+   julia test/terminal/final_comprehensive_test.jl
+   ```
+
+2. **Start with basic examples**:
    ```bash
    julia examples/basic/quick_start_examples.jl
    ```
 
-2. **Try advanced simulations**:
+3. **Try advanced simulations**:
    ```bash
    julia examples/advanced/complete_lid_driven_cavity.jl
    ```
 
-3. **Explore industrial workflows**:
+4. **Explore industrial workflows**:
    ```bash
    julia examples/industrial/industrial_workflow.jl
    ```
