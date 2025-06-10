@@ -1,8 +1,8 @@
 # Numerical Accuracy Validation with Known Analytical Solutions
 # Tests HPC-optimized solvers against analytical solutions for validation
 
-include("src/CFD.jl")
-using .CFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
 using Test
 using LinearAlgebra
 using StaticArrays

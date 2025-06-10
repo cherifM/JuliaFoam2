@@ -1,9 +1,9 @@
 # Parallel Scaling Tests on Larger Problems
 # Tests HPC optimization performance and scaling behavior
 
-include("src/CFD.jl")
-using .CFD
-using .CFD.MathematicalCFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
+using CFD.MathematicalCFD
 using Test
 using LinearAlgebra
 using StaticArrays

@@ -4,8 +4,8 @@ using LinearAlgebra
 using StaticArrays
 
 # Include CFD.jl with new defaults
-include("src/CFD.jl")
-using .CFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
 
 println("Testing default HPC behavior...")
 println("=" ^ 50)

@@ -408,6 +408,11 @@ end
 # Make sure DSL macros are available
 export @solver, @physics, @equation, @algorithm, @fields
 
+# Delegate @fields macro to SolverDSL
+macro fields(args...)
+    return :(SolverDSL.@fields $(args...))
+end
+
 # ============================================================================
 # Advanced Physics Models
 # ============================================================================

@@ -16,8 +16,8 @@ test_files = [
     "final_comprehensive_test.jl"
 ]
 
-passed_tests = 0
-failed_tests = 0
+global passed_tests = 0
+global failed_tests = 0
 
 for test_file in test_files
     println("\n" * "="^60)
@@ -26,10 +26,10 @@ for test_file in test_files
     
     try
         include(test_file)
-        passed_tests += 1
+        global passed_tests += 1
         println("✅ $test_file: PASSED")
     catch e
-        failed_tests += 1
+        global failed_tests += 1
         println("❌ $test_file: FAILED - $e")
     end
 end

@@ -1,8 +1,8 @@
 # HPC Performance Benchmarking and Speedup Measurements
 # Compares standard vs HPC-optimized solvers with real performance metrics
 
-include("src/CFD.jl")
-using .CFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
 using Test
 using BenchmarkTools
 using LinearAlgebra

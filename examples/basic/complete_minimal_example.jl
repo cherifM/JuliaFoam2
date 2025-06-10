@@ -14,8 +14,8 @@ case_file = auto_mesh("complete_cavity", (30, 30, 1))
 mesh = read_mesh(case_file)
 
 # One-line field creation with auto-BCs
-U = 𝐮(:U, mesh)
-p = φ(:p, mesh)
+U = MinimalCFD.𝐮(:U, mesh)
+p = MinimalCFD.φ(:p, mesh)
 
 # Ultra-concise BC definition and application (one-liners!)
 set_bc!(U, :wall, (0, 0, 0))      # No-slip wall
@@ -23,7 +23,7 @@ set_bc!(U, :inlet, (2.0, 0, 0))   # 2 m/s inlet
 set_bc!(p, :outlet, 0.0)          # Reference pressure
 
 # Run complete simulation (auto-saves results!)
-result = solve!(PISO(mesh), U, p, time=10.0, dt=0.001)
+result = solve!(MinimalCFD.PISO(mesh), U, p, time=10.0, dt=0.001)
 
 println("\n✅ Complete CFD simulation finished!")
 println("📊 Result: $(result)")

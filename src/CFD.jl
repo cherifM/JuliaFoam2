@@ -11,7 +11,11 @@ export SolverRegistry, SolverDSL, DeveloperTools, UserInterface, Development
 # Main user interface exports
 export solve, list_solvers, solver_help, adapt_solver
 export @solver, @physics, @equation, @quick_solver
+export @fields, @stage, @fvm_workflow
 export terminal
+
+# Core solver types that tests expect to be available
+export PISO, SIMPLE, PIMPLE, PCG, BiCGSTAB, GMRES, AMG
 
 # Additional convenience exports
 export available_solvers, suggest_solver

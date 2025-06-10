@@ -1,9 +1,9 @@
 # Comprehensive Test Suite for HPC-Optimized CFD Framework
 # Tests all major components: PISO, SIMPLE, DSL integration, and automatic optimization
 
-include("src/CFD.jl")
-using .CFD
-using .CFD.MathematicalCFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
+using CFD.MathematicalCFD
 using Test
 using LinearAlgebra
 using StaticArrays

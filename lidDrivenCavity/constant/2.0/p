@@ -1,0 +1,21 @@
+internalField   uniform 0;
+
+boundaryField
+{
+inlet
+{
+    type            zeroGradient;
+}outlet
+{
+    type            zeroGradient;
+}wall
+{
+    type            zeroGradient;
+}front
+{
+    type            zeroGradient;
+}back
+{
+    type            zeroGradient;
+}
+}

@@ -5,9 +5,9 @@ using LinearAlgebra
 using StaticArrays
 
 # Include CFD.jl with the new SIMPLE solver
-include("src/CFD.jl")
-using .CFD
-using .CFD.MathematicalCFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
+using CFD.MathematicalCFD
 
 println("Testing HPC-Optimized SIMPLE Solver for Steady Flow")
 println("=" ^ 60)

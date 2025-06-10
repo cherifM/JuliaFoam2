@@ -30,35 +30,36 @@ Create a solver in seconds for testing ideas.
 ```
 """
 macro quick_solver(name, equations...)
+    # Simplified version to avoid scope issues
     quote
-        @solver $(esc(name)) begin
-            # Auto-detect fields from equations
-            detected_fields = detect_fields_from_equations($equations)
+        # Create a simple solver structure 
+        struct $(esc(name)) <: AbstractSolver
+            equations::Vector{String}
+            fields::Vector{Symbol}
+            algorithm::Symbol
+            tolerance::Float64
             
-            @fields begin
-                for (field_name, field_type) in detected_fields
-                    _builder.fields[field_name] = field_type
-                end
-            end
-            
-            # Add equations
-            @equations begin
-                for (i, eq) in enumerate($equations)
-                    eq_name = Symbol("equation_$i")
-                    @equation $eq_name begin
-                        $(esc(eq))
+            function $(esc(name))()
+                eqs = [$(map(eq -> string(eq), equations)...)]
+                # Simple field detection - look for common field names
+                fields = Symbol[]
+                for eq_str in eqs
+                    if occursin("u", eq_str) || occursin("U", eq_str)
+                        push!(fields, :U)
+                    end
+                    if occursin("p", eq_str)
+                        push!(fields, :p)
+                    end
+                    if occursin("T", eq_str)
+                        push!(fields, :T)
                     end
                 end
-            end
-            
-            # Default algorithm
-            @algorithm begin
-                _builder.algorithm[:type] = :SIMPLE
-                _builder.algorithm[:tolerance] = 1e-6
+                unique!(fields)
+                new(eqs, fields, :SIMPLE, 1e-6)
             end
         end
         
-        println("✅ Quick solver $($(esc(name))) created!")
+        println("✅ Quick solver $($(esc(name))) created with $(length($equations)) equations!")
         println("🧪 Test with: test_solver(:$($(esc(name))))")
     end
 end

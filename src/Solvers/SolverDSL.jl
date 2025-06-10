@@ -112,9 +112,18 @@ end
     
 Define required and optional fields.
 """
-macro fields(block)
-    quote
-        $(esc(block))
+macro fields(args...)
+    if length(args) == 1 && args[1] isa Expr && args[1].head == :vect
+        # Handle array syntax: @fields [:U, :p, :T]
+        field_list = args[1].args
+        quote
+            _builder.fields = $(esc(field_list))
+        end
+    else
+        # Handle other field specifications
+        quote
+            _builder.fields = [$(map(esc, args)...)]
+        end
     end
 end
 

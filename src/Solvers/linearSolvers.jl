@@ -5,6 +5,7 @@ export AbstractLinearSolver, AbstractPreconditioner
 export PCG, BiCGSTAB, GMRES, AMG, MatrixFreeAMG, ParallelAMG, MatrixFreeOperator, apply!
 export CGS, BiCG, TFQMR  # New high-performance Krylov solvers
 export JacobiPreconditioner, ILUPreconditioner, AMGPreconditioner
+export CUDASolver, GPUPCG  # GPU solvers
 export solve!, solve
 
 using LinearAlgebra
@@ -179,7 +180,12 @@ end
 PCG(; tol=1e-6, maxiter=1000, preconditioner=nothing, verbose=false) = 
     PCG(tol, maxiter, preconditioner, verbose)
 
-function solve(solver::PCG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+# Two-argument version
+function solve(solver::PCG, A::SparseMatrixCSC{T}, b::Vector{T}) where T
+    return solve(solver, A, b, nothing)
+end
+
+function solve(solver::PCG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}) where T
     n = length(b)
     x = x0 === nothing ? zeros(T, n) : copy(x0)
     
@@ -253,7 +259,12 @@ end
 BiCGSTAB(; tol=1e-6, maxiter=1000, preconditioner=nothing, verbose=false) = 
     BiCGSTAB(tol, maxiter, preconditioner, verbose)
 
-function solve(solver::BiCGSTAB, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+# Two-argument version  
+function solve(solver::BiCGSTAB, A::SparseMatrixCSC{T}, b::Vector{T}) where T
+    return solve(solver, A, b, nothing)
+end
+
+function solve(solver::BiCGSTAB, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}) where T
     n = length(b)
     x = x0 === nothing ? zeros(T, n) : copy(x0)
     
@@ -349,7 +360,12 @@ end
 GMRES(; tol=1e-6, maxiter=1000, restart=30, preconditioner=nothing, verbose=false) = 
     GMRES(tol, maxiter, restart, preconditioner, verbose)
 
-function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+# Two-argument version
+function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}) where T
+    return solve(solver, A, b, nothing)
+end
+
+function solve(solver::GMRES, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}) where T
     n = length(b)
     x = x0 === nothing ? zeros(T, n) : copy(x0)
     
@@ -731,7 +747,12 @@ function amg_cycle!(x::Vector{T}, b::Vector{T}, hierarchy::AMGHierarchy{T},
     x .= result.x
 end
 
-function solve(solver::AMG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}=nothing) where T
+# Two-argument version
+function solve(solver::AMG, A::SparseMatrixCSC{T}, b::Vector{T}) where T
+    return solve(solver, A, b, nothing)
+end
+
+function solve(solver::AMG, A::SparseMatrixCSC{T}, b::Vector{T}, x0::Union{Nothing,Vector{T}}) where T
     hierarchy = setup_amg(solver, A)
     
     n = length(b)
@@ -928,6 +949,16 @@ if HAS_CUDA
                               tolerance::T=1e-6, maxiter::Int=1000, verbose::Bool=false) where T
             new{T}(solver_type, device_id, tolerance, maxiter, verbose)
         end
+    end
+    
+    # Type alias for compatibility
+    const GPUPCG{T} = CUDASolver{T}
+    
+    # Convenience constructor for GPUPCG
+    function GPUPCG(; tol::Real=1e-6, maxiter::Int=1000, preconditioner::Symbol=:none, 
+                    device_id::Int=0, verbose::Bool=false)
+        return CUDASolver{Float64}(:pcg, device_id=device_id, tolerance=tol, 
+                                  maxiter=maxiter, verbose=verbose)
     end
     
     function solve(solver::CUDASolver{T}, A::SparseMatrixCSC{T}, b::Vector{T}, 

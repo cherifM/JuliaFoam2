@@ -1,0 +1,29 @@
+5
+(
+inlet
+{
+    type            patch;
+    nFaces          40;
+    startFace       40;
+}outlet
+{
+    type            patch;
+    nFaces          40;
+    startFace       80;
+}wall
+{
+    type            wall;
+    nFaces          40;
+    startFace       120;
+}front
+{
+    type            patch;
+    nFaces          40;
+    startFace       160;
+}back
+{
+    type            patch;
+    nFaces          40;
+    startFace       200;
+}
+)

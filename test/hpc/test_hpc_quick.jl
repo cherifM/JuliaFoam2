@@ -1,9 +1,9 @@
 # Quick Test Suite for HPC-Optimized CFD Framework Core Features
 # Focuses on key functionality without complex mesh setup
 
-include("src/CFD.jl")
-using .CFD
-using .CFD.MathematicalCFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
+using CFD.MathematicalCFD
 using Test
 using LinearAlgebra
 using StaticArrays

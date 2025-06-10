@@ -1405,4 +1405,73 @@ function check_solution_bounds(case_path::String)
     return 0.95  # Fallback value
 end
 
+# ============================================================================
+# MISSING FUNCTIONS FOR RESILIENT SOLVING
+# ============================================================================
+
+"""
+    detect_divergence(residuals, threshold)
+
+Detect if simulation is diverging based on residual trends.
+"""
+function detect_divergence(residuals::Vector{Float64}, threshold::Float64)
+    # Check if any residual exceeds threshold
+    for res in residuals
+        if !isfinite(res) || res > threshold
+            return true
+        end
+    end
+    return false
+end
+
+"""
+    CFL_adaptive!(solver, residuals)
+
+Adapt CFL number based on residual trends.
+"""
+function CFL_adaptive!(solver::SmartValidation.ResilientSolver, residuals::Vector{Float64})
+    if !solver.adaptive_cfl
+        return
+    end
+    
+    # Store current residuals
+    push!(solver.residual_history, copy(residuals))
+    
+    # Only adapt after we have some history
+    if length(solver.residual_history) >= 3
+        recent = solver.residual_history[end-2:end]
+        
+        # Calculate trend in maximum residual
+        max_residuals = [maximum(r) for r in recent]
+        
+        if max_residuals[3] > max_residuals[2] * 1.1  # Increasing trend
+            # Reduce CFL
+            solver.current_cfl *= 0.9
+            solver.current_cfl = max(solver.current_cfl, 0.1)
+        elseif max_residuals[3] < max_residuals[2] * 0.9  # Decreasing trend
+            # Increase CFL (but not too much)
+            solver.current_cfl *= 1.05
+            solver.current_cfl = min(solver.current_cfl, solver.target_cfl)
+        end
+    end
+end
+
+"""
+    restore_checkpoint!(solver)
+
+Restore from the most recent checkpoint.
+"""
+function restore_checkpoint!(solver::SmartValidation.ResilientSolver)
+    if isempty(solver.checkpoint_history)
+        return nothing
+    end
+    
+    # Get most recent checkpoint
+    checkpoint = solver.checkpoint_history[end]
+    
+    println("  📁 Restoring from checkpoint: iteration $(checkpoint.iteration), time $(checkpoint.time)")
+    
+    return (checkpoint.fields, checkpoint.solver_state)
+end
+
 end # module MinimalCFD

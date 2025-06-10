@@ -5,9 +5,9 @@ using LinearAlgebra
 using StaticArrays
 
 # Include CFD.jl with enhanced DSL and HPC integration
-include("src/CFD.jl")
-using .CFD
-using .CFD.MathematicalCFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
+using CFD.MathematicalCFD
 
 println("Testing DSL Integration with Automatic HPC Optimization")
 println("=" ^ 60)

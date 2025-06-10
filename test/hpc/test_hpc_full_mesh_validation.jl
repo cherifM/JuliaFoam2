@@ -1,9 +1,9 @@
 # Full HPC Solver Validation with Real Mesh Generation
 # Tests actual mesh generation, field initialization, and solver execution
 
-include("src/CFD.jl")
-using .CFD
-using .CFD.MathematicalCFD
+push!(LOAD_PATH, joinpath(@__DIR__, "..", "..", "src"))
+using CFD
+using CFD.MathematicalCFD
 using Test
 using LinearAlgebra
 using StaticArrays
