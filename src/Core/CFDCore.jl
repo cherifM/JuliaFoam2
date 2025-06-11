@@ -164,6 +164,42 @@ function VectorField(name::Symbol, mesh::M, data::AbstractArray{SVector{N,T}}, b
     return Field{SVector{N,T},N,M}(name, mesh, data, boundary_conditions, old, old_old)
 end
 
+# -----------------------------------------------------------------------------
+# Additional convenience outer constructors so that calling `ScalarField(...)` where
+# `ScalarField` is a *type alias* (i.e. `Field{T,N,M}`) still works with the
+# 4-argument signature used throughout the test-suite.
+# -----------------------------------------------------------------------------
+# Generic 4-argument constructor for Field (applies to both Scalar and Vector)
+function Field(name::Symbol, mesh::M, data::AbstractArray{T}, bc::Dict{String,AbstractBoundaryCondition}) where {T,N,M<:AbstractMesh{T,N}}
+    return Field{T,N,M}(name, mesh, data, bc, nothing, nothing)
+end
+
+# Even more permissive 4-argument constructor: accept any Dict value subtype so
+# tests can pass `Dict{String,AbstractBoundaryCondition}` or simply `Dict()`.
+function Field(name::Symbol, mesh::M, data::AbstractArray{T}, bc::Dict{String,<:AbstractBoundaryCondition}) where {T,N,M<:AbstractMesh{T,N}}
+    return Field{T,N,M}(name, mesh, data, bc, nothing, nothing)
+end
+
+# Forward constructor so that calling the alias `ScalarField(...)` resolves
+# correctly (because `ScalarField` is just a `UnionAll` alias of `Field{T,N,M}`)
+@inline ScalarField(args...) = Field(args...)
+
+# 2-argument ScalarField (name, mesh) – create zero field (Float64)
+function ScalarField(name::Union{String,Symbol}, mesh::M; init_value::Float64=0.0) where {M<:AbstractMesh}
+    n_cells = length(mesh.cells)
+    data = fill(init_value, n_cells)
+    return Field(Symbol(name), mesh, data, Dict{String,AbstractBoundaryCondition}())
+end
+
+# 2-argument VectorField (name, mesh) – create zero vector field with dimension inferred from first cell center length
+function VectorField(name::Union{String,Symbol}, mesh::M; init_value::Float64=0.0) where {M<:AbstractMesh}
+    N = length(mesh.cells[1].center)
+    n_cells = length(mesh.cells)
+    zero_vec = SVector{N,Float64}(fill(init_value, N)...)  # vector of zeros
+    data = [zero_vec for _ in 1:n_cells]
+    return Field(Symbol(name), mesh, data, Dict{String,AbstractBoundaryCondition}())
+end
+
 # Helper function to extract a scalar component field from a vector field
 """
     extract_scalar_component(vf::VectorField, component_idx::Int; component_name_suffix::String="")

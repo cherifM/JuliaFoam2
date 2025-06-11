@@ -9,12 +9,20 @@ using LinearAlgebra
 using SparseArrays
 using Statistics
 using Printf
+using StaticArrays
 
-# Import required types from parent modules
-# These will be available when loaded as part of the CFD ecosystem
-abstract type AbstractMesh{T,N} end
+# Bring in canonical mesh / boundary types from CFDCore so that tests using
+# `DomainSpecificOptimizations.SimpleMesh` are recognised by Numerics kernels
+# which expect `CFD.CFDCore.AbstractMesh`.
+import ..CFDCore: AbstractMesh as CoreAbstractMesh, AbstractBoundaryCondition as CoreABC, Node
+
+# Re-export under local names to avoid touching the rest of this file
+const AbstractMesh = CoreAbstractMesh
+const AbstractBoundaryCondition = CoreABC
+
+# Lightweight local placeholders that are *not* provided by CFDCore.  They stay
+# here for backwards-compatibility of any external DSO-only usage.
 abstract type AbstractField{T,N} end
-abstract type AbstractBoundaryCondition end
 abstract type AbstractCell{T,N} end
 abstract type AbstractFace{T,N} end
 
@@ -53,19 +61,46 @@ end
 # Basic mesh structures for pattern analysis
 struct Cell{T,N} <: AbstractCell{T,N}
     id::Int
-    faces::Vector{Int}
-    center::Vector{T}
+    faces::Vector{Int}        # store face indices; node list optional
+    center::AbstractVector{T}
     volume::T
+
+    function Cell{T,N}(id::Integer, faces::Vector{Int}, center::AbstractVector{T}, volume::T) where {T,N}
+        new(convert(Int,id), faces, center, volume)
+    end
 end
 
+# Convenience constructor used by numerical tests that pass node list first
+function Cell(id::Integer, node_ids::Vector{Int}, face_ids::Vector{Int},
+              center::AbstractVector{T}, volume::T) where {T}
+    N = length(center)
+    return Cell{T,N}(id, face_ids, center, volume)
+end
+
+# Allow generic vector representations (Vector or StaticArrays) for geometry fields
 struct Face{T,N} <: AbstractFace{T,N}
     id::Int
     vertices::Vector{Int}
     cells::Vector{Int}
-    center::Vector{T}
+    center::AbstractVector{T}
     area::T
-    normal::Vector{T}
+    normal::AbstractVector{T}
     boundary_info::Dict{String, Any}
+
+    # Flexible outer constructor to accept any vector-like inputs and convert as needed
+    function Face{T,N}(id::Integer, vertices::Vector{Int}, cells::Vector{Int},
+                       center::AbstractVector{T}, area::T,
+                       normal::AbstractVector{T}, boundary_info::Dict{String,Any}) where {T,N}
+        return new(convert(Int,id), vertices, cells, center, area, normal, boundary_info)
+    end
+end
+
+# Convenience constructor without explicit type parameters (for tests)
+function Face(id::Integer, vertices::Vector{Int}, cells::Vector{Int},
+              center::AbstractVector{T}, area::T,
+              normal::AbstractVector{T}, boundary_info::Dict{String,Any}) where {T}
+    N = length(center)
+    return Face{T,N}(id, vertices, cells, center, area, normal, boundary_info)
 end
 
 struct SimpleMesh{T,N} <: AbstractMesh{T,N}
@@ -75,12 +110,25 @@ struct SimpleMesh{T,N} <: AbstractMesh{T,N}
     boundary_patches::Dict{String, Vector{Int}}
 end
 
+# Flexible constructor for SimpleMesh to accept any vector-like vertex list (including StaticArrays)
+function SimpleMesh(vertices::Vector{<:AbstractVector{T}},
+                    faces::Vector{Face{T,N}},
+                    cells::Vector{Cell{T,N}},
+                    boundary_patches::Dict{String,Vector{Int}}) where {T,N}
+    verts_vec = Vector{Vector{T}}(undef, length(vertices))
+    for i in eachindex(vertices)
+        verts_vec[i] = Vector{T}(vertices[i])  # convert SVector → Vector if needed
+    end
+    return SimpleMesh{T,N}(verts_vec, faces, cells, boundary_patches)
+end
+
 export @mesh_optimizer, @matrix_patterns, analyze_mesh_topology, optimize_for_mesh!
 export detect_sparsity_structure, benchmark_operators
 export StructuredMeshOptimizer, UnstructuredMeshOptimizer, SparsityPatternOptimizer
 export optimize_for_mesh!, optimize_matrix_assembly!, optimize_boundary_application!
 export TimeSteppingOptimizer, BoundaryConditionOptimizer
 export @optimize_cfd, detect_mesh_structure, analyze_sparsity_pattern, detect_mesh_patterns
+export SimpleMesh, Face, Cell, Node, DirichletBC, NeumannBC, RobinBC
 
 # ============================================================================
 # Advanced Mesh Pattern Detection and Analysis
@@ -1403,7 +1451,7 @@ Compute cell skewness measure
 """
 function compute_cell_skewness(vertices)
     if length(vertices) < 4
-        return 0.0  # Can't compute skewness for too few vertices
+        return 0.0
     end
     
     # Simplified skewness: measure deviation from orthogonal directions
@@ -1860,7 +1908,7 @@ function analyze_spacing_regularity_sample(mesh)
         return 0.5
     end
     
-    # Regularity based on coefficient of variation
+    # Regularity based on spacing uniformity
     mean_spacing = mean(spacings)
     std_spacing = std(spacings)
     
@@ -1997,6 +2045,39 @@ function countmap(collection)
         counts[item] = get(counts, item, 0) + 1
     end
     return counts
+end
+
+# Provide computed `area_vector` property for compatibility with code that
+# expects a pre-computed face area vector (area * normal). This avoids changing
+# existing field names while allowing calls like `face.area_vector` to work.
+@inline function Base.getproperty(f::Face{T,N}, s::Symbol) where {T,N}
+    # Computed / aliased properties for compatibility with Numerics kernels
+    if s === :area_vector
+        return getfield(f, :normal) * getfield(f, :area)
+    elseif s === :owner
+        return first(getfield(f, :cells))
+    elseif s === :neighbor
+        cells = getfield(f, :cells)
+        return length(cells) >= 2 ? cells[2] : -1
+    elseif s === :boundary
+        return length(getfield(f, :cells)) < 2
+    else
+        return getfield(f, s)
+    end
+end
+
+# Provide `nodes` → `vertices` and `boundaries` → `boundary_patches` aliases on
+# SimpleMesh so that high-level FVM operators (Numerics.fvc) can work with the
+# lightweight DSO mesh without modification.
+@inline function Base.getproperty(m::SimpleMesh{T,N}, s::Symbol) where {T,N}
+    if s === :nodes
+        verts = getfield(m, :vertices)
+        return [Node{T,N}(i, SVector{N,T}(verts[i]...), false) for i in eachindex(verts)]
+    elseif s === :boundaries
+        return getfield(m, :boundary_patches)
+    else
+        return getfield(m, s)
+    end
 end
 
 end # module DomainSpecificOptimizations

@@ -43,9 +43,10 @@ try
     # Create linear field: φ = 2x (so gradient should be [2, 0, 0])
     phi_data = [0.5, 1.5]  # At x=0.25 and x=0.75
     
+    # Use Dirichlet BCs at both ends to pin the solution
     bc_dict = Dict{String, CFD.CFDCore.AbstractBoundaryCondition}(
-        "left" => CFDCore.NeumannBC((x,y,z,t) -> 0.0),
-        "right" => CFDCore.NeumannBC((x,y,z,t) -> 0.0)
+        "left" => CFDCore.DirichletBC((x,y,z,t) -> 0.0),
+        "right" => CFDCore.DirichletBC((x,y,z,t) -> 2.0)  # φ(1) = 2.0
     )
     
     phi_field = CFDCore.ScalarField(:phi, mesh, phi_data, bc_dict)
@@ -67,9 +68,12 @@ try
     max_error = maximum(errors)
     
     println("Expected gradient: $expected")
-    println("Maximum error: $max_error")
+    println("Gradient results:")
+    for i in 1:2
+        println("  Cell $i: $(grad_phi.data[i]), error: $(errors[i])")
+    end
     
-    if max_error < 0.1
+    if max_error < 1e-10  # Much tighter tolerance for machine precision
         println("✅ GRADIENT FIX SUCCESSFUL!")
     else
         println("❌ Gradient still has issues")

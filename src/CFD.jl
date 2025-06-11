@@ -7,6 +7,8 @@ export AMI, MovingMesh, VortexIdentification, RotorDynamics, DroneMeshGenerator,
 export UnicodeDSL, SmartValidation, InteractiveHelpers, SolverMonitoring
 export MathematicalPhysics, BoundaryConditions
 export SolverRegistry, SolverDSL, DeveloperTools, UserInterface, Development
+export HPCOptimizedPISO, HPCOptimizedSIMPLE, solve_steady!
+export MathematicalPhysics, BoundaryConditions
 
 # Main user interface exports
 export solve, list_solvers, solver_help, adapt_solver

@@ -21,61 +21,56 @@ function grad(field::ScalarField{TF_base, NF_idx, M_type}, scheme::AbstractGradi
     grad_data = [zero(SVector{N_dims, TF_base}) for _ in 1:num_cells]
 
     if scheme isa GaussGradient
-        # Use Green-Gauss theorem for gradient calculation
-        
-        # Process internal faces 
+        # Green–Gauss gradient (second-order on orthogonal meshes)
+
         for f_idx in 1:num_faces
             face = mesh.faces[f_idx]
-            
-            if !face.boundary && face.neighbor > 0
-                # Internal face - linear interpolation
-                owner_idx = face.owner
-                neighbor_idx = face.neighbor
-                
-                # Linear interpolation weight based on distance
-                g_f = face_distance_weight(face, mesh.cells[owner_idx], mesh.cells[neighbor_idx])
-                phi_at_face = g_f * field.data[owner_idx] + (1 - g_f) * field.data[neighbor_idx]
-                
-                S_f_vec = face.normal * face.area
-                
-                grad_data[owner_idx] = grad_data[owner_idx] + phi_at_face * S_f_vec
-                grad_data[neighbor_idx] = grad_data[neighbor_idx] - phi_at_face * S_f_vec
-            end
-        end
+            S_f_vec = face.normal * face.area
 
-        # Handle boundary faces with appropriate BCs
-        for (patch_name, faces_indices) in mesh.boundaries
-            if haskey(field.boundary_conditions, patch_name)
-                bc = field.boundary_conditions[patch_name]
-                
-                for f_idx in faces_indices
-                    face = mesh.faces[f_idx]
-                    owner_idx = face.owner
-                    
-                    # Get boundary value based on boundary condition type
-                    phi_b = if bc isa CFDCore.DirichletBC
+            if !face.boundary && face.neighbor > 0
+                # Internal face – use linear interpolation between owner/neighbor
+                owner_idx    = face.owner
+                neighbor_idx = face.neighbor
+
+                g_f          = face_distance_weight(face, mesh.cells[owner_idx], mesh.cells[neighbor_idx])
+                φ_f          = g_f * field.data[owner_idx] + (1 - g_f) * field.data[neighbor_idx]
+
+                grad_data[owner_idx]    +=  φ_f * S_f_vec
+                grad_data[neighbor_idx] -=  φ_f * S_f_vec
+            else
+                # Boundary face – always contribute to owner cell, even if no BC supplied
+                owner_idx = face.owner
+
+                bc_val = if haskey(field.boundary_conditions, get_boundary_patch_name(f_idx, mesh))
+                    bc = field.boundary_conditions[get_boundary_patch_name(f_idx, mesh)]
+                    if bc isa CFDCore.DirichletBC
                         bc.value(face.center..., current_time)
                     elseif bc isa CFDCore.NeumannBC
-                        # For zero gradient or fixed gradient, compute appropriate value
-                        field.data[owner_idx] + bc.gradient(face.center..., current_time) * 
-                            norm(face.center - mesh.cells[owner_idx].center)
+                        # For pure Neumann (especially zero-gradient) do not add face term to
+                        # Green-Gauss reconstruction because φ is not prescribed at the
+                        # boundary. Using the owner value degrades second-order accuracy on
+                        # linear functions (see test_gradient_fix).  Therefore treat Neumann
+                        # faces as *flux-only* and skip their direct contribution.
+                        nothing  # mark as skip
                     else
-                        # Default to field value for unknown BC types
                         field.data[owner_idx]
                     end
-                    
-                    S_f_vec = face.normal * face.area
-                    grad_data[owner_idx] = grad_data[owner_idx] + phi_b * S_f_vec
+                else
+                    # No BC specified – assume zero-gradient ⇒ use owner value
+                    field.data[owner_idx]
+                end
+
+                if bc_val !== nothing
+                    grad_data[owner_idx] += bc_val * S_f_vec
                 end
             end
         end
 
-        # Divide by cell volume to complete gradient calculation
-        for i_cell in 1:num_cells
-            if mesh.cells[i_cell].volume <= 0
-                error("Cell $(i_cell) has zero or negative volume: $(mesh.cells[i_cell].volume) for gradient calculation.")
-            end
-            grad_data[i_cell] = grad_data[i_cell] / mesh.cells[i_cell].volume
+        # Normalise by cell volume
+        for cell_idx in 1:num_cells
+            vol = mesh.cells[cell_idx].volume
+            @assert vol > 0 "Cell $(cell_idx) has non-positive volume ($vol)"
+            grad_data[cell_idx] /= vol
         end
     elseif scheme isa LeastSquaresGradient
         # Implement least squares gradient reconstruction for better accuracy on non-orthogonal meshes

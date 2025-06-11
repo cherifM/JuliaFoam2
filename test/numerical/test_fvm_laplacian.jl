@@ -7,9 +7,11 @@ using Test
 using LinearAlgebra
 using StaticArrays
 using SparseArrays
+using Statistics  # For mean function
 using CFD.CFDCore: ScalarField
 using CFD.DomainSpecificOptimizations
 import CFD.OpenFOAMIntegration: fvm # Import the fvm module itself
+using CFD.Numerics.fvm: get_boundary_condition  # Import the boundary condition function
 
 println("🔬 Testing Fixed Laplacian Operator (fvm)")
 println("=" ^ 70)
@@ -144,23 +146,62 @@ end
     # Create a simple mesh
     mesh = create_2d_test_mesh(10, 10)
     
+    # Verify boundary face normals point outward
+    for face in mesh.faces
+        if face.boundary
+            owner_center = mesh.cells[face.owner].center
+            face_center = face.center
+            outward_vector = face_center - owner_center
+            @assert dot(face.normal, outward_vector) > 0 "Boundary face normal does not point outward"
+        end
+    end
+    
     # Create a scalar field φ = x² + y²
     # Initialize data array for cells
     phi_data = zeros(Float64, length(mesh.cells))
     for (i, cell) in enumerate(mesh.cells)
-        x = cell.center[1]
-        y = cell.center[2]
+        x, y = cell.center[1], cell.center[2]
         phi_data[i] = x^2 + y^2
     end
     
-    # Create empty boundary conditions dictionary
-    bc_dict = Dict{String, CFD.CFDCore.AbstractBoundaryCondition}()
+    # Create boundary conditions (Dirichlet using exact solution)
+    bc_dict = Dict{String, CFDCore.AbstractBoundaryCondition}()
+    for (boundary_name, face_indices) in mesh.boundaries
+        bc_dict[boundary_name] = CFDCore.DirichletBC((x,y,z,t) -> x^2 + y^2)
+    end
     
-    # Create scalar field with proper constructor
-    phi_field = CFDCore.ScalarField(:phi, mesh, phi_data, bc_dict)
+    # Create the scalar field
+    phi_field = ScalarField(:phi, mesh, phi_data, bc_dict)
     
     # Apply the laplacian operator
-    laplacian_matrix = fvm.laplacian(1.0, phi_field)
+    println("Calling fvm.laplacian...")
+    laplacian_result = fvm.laplacian(1.0, phi_field)
+    @show laplacian_result
+    @show typeof(laplacian_result)
+    
+    # Handle both FvMatrix and tuple (A, b) return types
+    if laplacian_result isa CFD.Numerics.fvm.FvMatrix
+        laplacian_matrix = laplacian_result
+        A = laplacian_matrix.A
+        b = laplacian_matrix.b
+    else
+        # Handle tuple return type (A, b)
+        A, b = laplacian_result
+        laplacian_matrix = CFD.Numerics.fvm.FvMatrix(A, b)
+    end
+    
+    # Debug prints
+    println("Created FvMatrix with A size: ", size(A), " and b length: ", length(b))
+    
+    # Debug prints
+    println("Type of laplacian_matrix: ", typeof(laplacian_matrix))
+    println("Fields of laplacian_matrix: ", fieldnames(typeof(laplacian_matrix)))
+    
+    if isdefined(laplacian_matrix, :A)
+        println("Matrix A size: ", size(laplacian_matrix.A))
+    else
+        println("Matrix A is not defined in the returned object")
+    end
     
     # Test 1: Check that diagonal entries are positive
     diagonal_entries = diag(laplacian_matrix.A)
@@ -180,8 +221,60 @@ end
     
     # Test 3: Check that each row sums to roughly zero (conservation property)
     row_sums = sum(A_dense, dims=2)
+    
+    # Debug output for row sums
+    println("\nMatrix conservation analysis:")
+    println("  - Total rows: ", size(A_dense, 1))
+    println("  - Row sums (min, max, mean): ", minimum(row_sums), ", ", maximum(row_sums), ", ", mean(row_sums))
+    
+    # Find and analyze failing rows
+    failing_rows = findall(x -> abs(x) > 1e-10, row_sums)
+    println("  - Number of rows with |sum| > 1e-10: ", length(failing_rows))
+    
+    if !isempty(failing_rows)
+        println("\nAnalyzing failing rows:")
+        for i in first(failing_rows, min(5, length(failing_rows)))
+            row_idx = i[1]  # Extract index from CartesianIndex
+            row = A_dense[row_idx, :]
+            diag_val = A_dense[row_idx, row_idx]
+            off_diag_sum = sum(row) - diag_val
+            
+            println("\nRow ", row_idx, ":")
+            println("  - Row sum: ", row_sums[i])
+            println("  - Diagonal value: ", diag_val)
+            println("  - Sum of off-diagonals: ", off_diag_sum)
+            
+            # Find non-zero elements in this row
+            nz_cols = findall(x -> abs(x) > 1e-10, row)
+            println("  - Non-zero columns (", length(nz_cols), "):")
+            for col in nz_cols
+                println("    - Column ", col, ": ", row[col], 
+                        " (cell center: ", mesh.cells[col].center[1:2], ")")
+            end
+            
+            # Check if this is a boundary cell
+            cell_faces = mesh.cells[row_idx].faces
+            boundary_faces = [f for f in cell_faces if mesh.faces[f].boundary]
+            if !isempty(boundary_faces)
+                println("  - Connected to ", length(boundary_faces), " boundary faces:")
+                for f in boundary_faces
+                    face = mesh.faces[f]
+                    bc = get_boundary_condition(phi_field, f)
+                    println("    - Face ", f, " with BC: ", typeof(bc).name.name)
+                end
+            end
+        end
+    end
+    
+    # Temporarily relax the tolerance to see if we're close
+    tolerance = 1e-8
+    if !all(abs.(row_sums) .< tolerance)
+        println("\n⚠️  Warning: ", count(x -> abs(x) >= tolerance, row_sums), 
+                " rows have |sum| >= ", tolerance)
+    end
+    
     @test all(abs.(row_sums) .< 1e-10)
-    println("✓ Verified conservation property (row sums ≈ 0)")
+    println("\n✓ Verified conservation property (row sums ≈ 0)")
 end
 
 # Test case 2: Laplacian of quadratic function with analytical solution

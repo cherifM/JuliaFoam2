@@ -36,128 +36,20 @@ Similar to OpenFOAM's fvc namespace for explicit finite volume operations
 module fvc
 
 using ...CFDCore
-using ...Numerics
-using SparseArrays
-using LinearAlgebra
+import ...Numerics: fvc as Nvfc
 
-export grad, div, laplacian, curl, flux, interpolate
-export magSqr, mag, sqr, pow, max, min
-export average, weightedAverage, domainIntegrate, faceAverage
+export grad, div, laplacian, interpolate, domainIntegrate
 
-"""
-Gradient calculation (explicit)
-    fvc::grad(φ) - Calculate gradient of scalar field φ
-"""
-function grad(φ::ScalarField)
+# Simple aliases → all heavy lifting lives in Numerics.fvc
+const grad        = Nvfc.grad
+const div         = Nvfc.div
+const laplacian   = Nvfc.laplacian
+const interpolate = Nvfc.interpolate
+
+# Domain integral helper (not provided by Numerics). Keep lightweight version.
+function domainIntegrate(φ::CFDCore.ScalarField)
     mesh = φ.mesh
-    ∇φ_data = [SVector{3,Float64}(0,0,0) for _ in 1:length(mesh.cells)]
-    
-    # Green-Gauss gradient calculation
-    for (i, cell) in enumerate(mesh.cells)
-        grad_sum = SVector{3,Float64}(0,0,0)
-        
-        for face_idx in cell.faces
-            face = mesh.faces[face_idx]
-            face_value = interpolate_to_face(φ, face_idx)
-            grad_sum += face_value * face.area_vector
-        end
-        
-        ∇φ_data[i] = grad_sum / cell.volume
-    end
-    
-    return VectorField(:grad_phi, mesh, ∇φ_data, Dict{String,Any}())
-end
-
-"""
-Divergence calculation (explicit)
-    fvc::div(U) - Calculate divergence of vector field U
-"""
-function div(U::VectorField)
-    mesh = U.mesh
-    div_data = zeros(length(mesh.cells))
-    
-    # Green-Gauss divergence
-    for (i, cell) in enumerate(mesh.cells)
-        div_sum = 0.0
-        
-        for face_idx in cell.faces
-            face = mesh.faces[face_idx]
-            face_velocity = interpolate_to_face(U, face_idx)
-            div_sum += dot(face_velocity, face.area_vector)
-        end
-        
-        div_data[i] = div_sum / cell.volume
-    end
-    
-    return ScalarField(:div_U, mesh, div_data, Dict{String,Any}())
-end
-
-"""
-Laplacian calculation (explicit)
-    fvc::laplacian(γ, φ) - Calculate laplacian with diffusivity γ
-"""
-function laplacian(γ::Union{Float64,ScalarField}, φ::ScalarField)
-    # Calculate ∇(γ∇φ) using divergence of flux
-    grad_phi = grad(φ)
-    
-    if isa(γ, Float64)
-        flux = VectorField(:flux, φ.mesh, [γ * v for v in grad_phi.data], Dict{String,Any}())
-    else
-        flux_data = [γ.data[i] * grad_phi.data[i] for i in 1:length(grad_phi.data)]
-        flux = VectorField(:flux, φ.mesh, flux_data, Dict{String,Any}())
-    end
-    
-    return div(flux)
-end
-
-"""
-Face interpolation
-    fvc::interpolate(φ, "scheme") - Interpolate field to faces
-"""
-function interpolate(φ::Field, scheme::String="linear")
-    mesh = φ.mesh
-    face_values = similar(φ.data, length(mesh.faces))
-    
-    for (face_idx, face) in enumerate(mesh.faces)
-        if length(face.cells) == 2
-            # Internal face - linear interpolation
-            cell1_val = φ.data[face.cells[1]]
-            cell2_val = φ.data[face.cells[2]]
-            face_values[face_idx] = 0.5 * (cell1_val + cell2_val)
-        else
-            # Boundary face - use cell value
-            face_values[face_idx] = φ.data[face.cells[1]]
-        end
-    end
-    
-    return face_values
-end
-
-"""
-Domain integration
-    fvc::domainIntegrate(φ) - Integrate field over entire domain
-"""
-function domainIntegrate(φ::ScalarField)
-    mesh = φ.mesh
-    integral = 0.0
-    
-    for (i, cell) in enumerate(mesh.cells)
-        integral += φ.data[i] * cell.volume
-    end
-    
-    return integral
-end
-
-# Helper function for face interpolation
-function interpolate_to_face(φ::Field, face_idx::Int)
-    face = φ.mesh.faces[face_idx]
-    if length(face.cells) == 2
-        # Linear interpolation for internal faces
-        return 0.5 * (φ.data[face.cells[1]] + φ.data[face.cells[2]])
-    else
-        # Boundary face
-        return φ.data[face.cells[1]]
-    end
+    return sum(φ.data[i] * mesh.cells[i].volume for i in eachindex(mesh.cells))
 end
 
 end # module fvc

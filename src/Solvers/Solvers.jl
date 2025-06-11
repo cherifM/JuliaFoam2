@@ -46,8 +46,7 @@ include("SolverDSL.jl")
 include("UserInterface.jl")
 include("DeveloperTools.jl")
 
-# Remove include of non-existent standardSolvers.jl
-# include("standardSolvers.jl")
+# Restore imports of submodule public API so that they are re-exported properly
 using .SolverRegistry: REGISTERED_SOLVERS
 using .SolverDSL: @solver, @physics, @equation
 using .UserInterface: solve, list_solvers, solver_help, adapt_solver
@@ -69,9 +68,12 @@ using .ParallelSolvers
 include("gpuSolvers.jl")
 using .GPUSolvers
 
-# Remove incomplete HPC-optimized solvers to prevent conflicts
-# include("hpcOptimizedSolvers.jl")
-# using .HPCOptimizedSolvers
+# Re-enable HPC-optimized solvers so that public API expected by tests exists.
+include("hpcOptimizedSolvers.jl")
+using .HPCOptimizedSolvers: HPCOptimizedPISO, HPCOptimizedSIMPLE, solve_steady!
+
+# Export HPC high-performance solver types & helper to parent namespace
+export HPCOptimizedPISO, HPCOptimizedSIMPLE, solve_steady!
 
 using LinearAlgebra
 using Printf
@@ -97,20 +99,13 @@ end
 # Re-export linear solver types
 export solve!, SolverResult, auto_select_solver
 
-# Remove exports of incomplete HPC-optimized solver types
-# export HPCOptimizedPISO, HPCOptimizedSIMPLE, HPCPerformanceMonitor, OptimizedCFDSolver
-# export run_hpc_benchmarks, setup_hpc_environment, analyze_hpc_performance, solve_steady!
+# Note: detailed performance-monitor related types are still defined in
+# `HPCOptimizedSolvers` and can be accessed via `Solvers.HPCOptimizedSolvers`.
 
 # Abstract solver types
 abstract type AbstractSolver end
 abstract type AbstractTimeStepper <: AbstractSolver end
 abstract type AbstractCoupledSolver <: AbstractSolver end
-
-# Remove duplicate solver type definitions - use the ones from IncompressibleSolvers
-# Note: PISO and SIMPLE are now provided by the CFD.jl main module through default_solver()
-# struct PISO <: AbstractSolver
-# struct SIMPLE <: AbstractSolver  
-# struct PIMPLE <: AbstractSolver
 
 # ============================================================================
 # CFD-Specific Matrix Assembly
@@ -822,7 +817,8 @@ function 𝒯(field::Union{ScalarField, VectorField}, Δt::Float64)
         end
         
         return ScalarField(field.name, mesh, advanced_values, field.boundary_conditions)
-    else
+        
+    elseif isa(field, VectorField)
         # Time advancement for vector field
         mesh = field.mesh
         n_cells = length(field.values)
@@ -936,4 +932,3 @@ Unicode symbol for time step (alternative to Δt).
 const δt = :time_step  # Placeholder constant
 
 end # module Solvers
-
