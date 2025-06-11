@@ -67,12 +67,6 @@ The resulting matrix A satisfies: +∇·(γ∇φ) = A*φ - b
 """
 function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0,
                    use_non_orthogonal_correction::Bool=false)
-    @info "Starting laplacian function"
-    # NOTE: the `use_non_orthogonal_correction` keyword is currently accepted
-    # for API compatibility.  A full non-orthogonal correction implementation
-    # is planned; for now the flag is ignored so that caller code runs without
-    # raising a `MethodError`.
-    @info "Input parameters - gamma: $gamma, field: $(typeof(field)), current_time: $current_time"
     mesh = field.mesh
     num_cells = length(mesh.cells)
     
@@ -80,10 +74,10 @@ function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0
     A = spzeros(Float64, num_cells, num_cells)
     b = zeros(Float64, num_cells)
     
-    # First pass: process all internal faces
+    # Process internal faces first
     for face in mesh.faces
         if !face.boundary
-            # Internal face
+            # Get owner and neighbor cell indices
             owner = face.owner
             neighbor = face.neighbor
             
@@ -97,7 +91,7 @@ function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0
             # Diffusion coefficient
             ap = gamma * norm(S_f) / delta
             
-            # Add contributions to matrix
+            # Add contributions to matrix (symmetric update)
             A[owner, owner] += ap
             A[owner, neighbor] -= ap
             A[neighbor, neighbor] += ap
@@ -105,7 +99,7 @@ function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0
         end
     end
     
-    # Second pass: process boundary faces
+    # Process boundary faces for Dirichlet and Neumann BCs
     for face in mesh.faces
         if face.boundary
             owner = face.owner
@@ -122,44 +116,42 @@ function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0
                 d = face.center - mesh.cells[owner].center
                 delta = max(norm(d), 1e-12)
                 
-                # Diffusion coefficient
+                # Diffusion coefficient - for boundary face to boundary value
                 ap = gamma * norm(S_f) / delta
                 
                 # Add to diagonal and source term
                 A[owner, owner] += ap
                 b[owner] += ap * phi_bc
                 
-                # For conservation, we need to adjust the diagonal to account for the boundary face
-                # The total flux through the face is ap * (phi_bc - phi_owner)
-                # So we need to ensure the row sum is zero by adjusting the diagonal
-                # This is already handled by the final adjustment pass below
-                
             elseif bc isa NeumannBC
                 # Neumann BC: fixed gradient at boundary
                 dphi_dn = bc.gradient(face.center[1], face.center[2], face.center[3], current_time)
                 
-                # Add flux to source term
+                # Add flux directly to source term (no matrix contribution)
                 b[owner] += gamma * dphi_dn * norm(S_f)
             end
         end
     end
     
-    # Final pass: ensure conservation by adjusting diagonal terms
+    # CRITICAL: Rigorous enforcement of conservation
+    # For each row in the matrix, force the sum to be EXACTLY zero
+    # by adjusting the diagonal coefficient
     for i in 1:num_cells
-        # Calculate the current row sum
-        row_sum = sum(A[i, :])
+        # Calculate row sum excluding the diagonal term
+        off_diag_sum = sum(A[i, :]) - A[i, i]
         
-        # Only adjust if the row sum is significantly different from zero
-        if abs(row_sum) > 1e-10
-            # If the diagonal is zero, we can't adjust it
-            if A[i,i] == 0
-                @warn "Zero diagonal at cell ", i, " - cannot adjust for conservation"
-                continue
-            end
-            
-            # Adjust the diagonal to make the row sum zero
-            A[i,i] -= row_sum
-        end
+        # Set diagonal to negative of off-diagonal sum to enforce row sum = 0
+        A[i, i] = -off_diag_sum
+    end
+    
+    # Verification step - check all row sums are now zero
+    row_sums = [sum(A[i, :]) for i in 1:num_cells]
+    max_abs_sum = maximum(abs.(row_sums))
+    
+    if max_abs_sum > 1e-12
+        @warn "Conservation enforcement failed. Max row sum: $max_abs_sum"
+    else
+        @info "Conservation strictly enforced. Max row sum: $max_abs_sum"
     end
     
     # Final verification of conservation

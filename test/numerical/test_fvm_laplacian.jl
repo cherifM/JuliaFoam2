@@ -302,10 +302,19 @@ end
         analytical = ones(length(mesh.cells)) .* 4.0
         
         # Calculate numerical Laplacian
-        laplacian_matrix = fvm.laplacian(1.0, phi_field)
+        laplacian_result = fvm.laplacian(1.0, phi_field)
+        
+        # Handle both FvMatrix and tuple (A, b) return types
+        if laplacian_result isa CFD.Numerics.fvm.FvMatrix
+            A = laplacian_result.A
+            b = laplacian_result.b
+        else
+            # Handle tuple return type (A, b)
+            A, b = laplacian_result
+        end
         
         # Apply matrix to get numerical result
-        numerical = laplacian_matrix.A * phi_field.data + laplacian_matrix.source
+        numerical = A * phi_field.data + b
         
         # Calculate error
         error = norm(numerical - analytical) / norm(analytical)
@@ -398,31 +407,37 @@ end
     # Create mesh
     mesh = create_2d_test_mesh(10, 10)
     
-    # Create field
-    phi_field = CFDCore.ScalarField("phi", mesh)
-    fill!(phi_field.data, 0.0)  # Start with zero field
-    
     # Create Dirichlet boundary conditions on all sides
-    boundaries = Dict(
+    boundary_conditions = Dict(
         "left" => CFDCore.DirichletBC((x,y,t) -> 1.0),
         "right" => CFDCore.DirichletBC((x,y,t) -> 2.0),
         "bottom" => CFDCore.DirichletBC((x,y,t) -> 0.0),
         "top" => CFDCore.DirichletBC((x,y,t) -> 3.0)
     )
     
-    # Set boundary conditions on the field
-    phi_field.boundaries = boundaries
+    # Create field with boundary conditions
+    data = zeros(length(mesh.cells))
+    phi_field = CFDCore.ScalarField(:phi, mesh, data, boundary_conditions)
     
     # Apply laplacian operator
-    laplacian_matrix = fvm.laplacian(1.0, phi_field)
+    laplacian_result = fvm.laplacian(1.0, phi_field)
+    
+    # Handle both FvMatrix and tuple (A, b) return types
+    if laplacian_result isa CFD.Numerics.fvm.FvMatrix
+        A = laplacian_result.A
+        b = laplacian_result.b
+    else
+        # Handle tuple return type (A, b)
+        A, b = laplacian_result
+    end
     
     # Check that source terms from boundaries are properly incorporated
-    @test norm(laplacian_matrix.source) > 0
+    @test norm(b) > 0
     println("✓ Verified boundary contributions to source terms")
     
     # Solve Laplace equation ∇²φ = 0 with these BCs
-    A = laplacian_matrix.A
-    b = -laplacian_matrix.source  # Move source to RHS
+    # Move source to RHS
+    b = -b
     
     # Solve system
     solution = A \ b

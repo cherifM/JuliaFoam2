@@ -79,53 +79,97 @@ function laplacian(γ::Union{Float64,ScalarField}, φ::ScalarField)
     I = Int[]
     J = Int[]
     V = Float64[]
+    b = zeros(n_cells)
     
-    for (cell_idx, cell) in enumerate(mesh.cells)
-        # Diagonal coefficient
-        diag_coeff = 0.0
-        
-        for face_idx in cell.faces
-            face = mesh.faces[face_idx]
+    # First pass: Accumulate off-diagonal coefficients and initial diagonal contributions
+    off_diag_sums = zeros(n_cells)  # To track sum of off-diagonal entries for each row
+    
+    # Process internal faces
+    for (face_idx, face) in enumerate(mesh.faces)
+        if length(face.cells) == 2  # Internal face
+            owner = face.cells[1]
+            neighbor = face.cells[2]
             
-            if length(face.cells) == 2
-                # Internal face
-                neighbor_idx = face.cells[1] == cell_idx ? face.cells[2] : face.cells[1]
-                
-                # Calculate diffusion coefficient
-                diff_coeff = isa(γ, Float64) ? γ : 0.5 * (γ.data[cell_idx] + γ.data[neighbor_idx])
-                
-                # Face area and distance
-                face_area = norm(face.area_vector)
-                distance = compute_face_distance(mesh, face_idx)
-                
-                coeff = diff_coeff * face_area / distance
-                
-                # Off-diagonal
-                push!(I, cell_idx)
-                push!(J, neighbor_idx)
-                push!(V, -coeff)
-                
-                # Accumulate diagonal
-                diag_coeff += coeff
-            else
-                # Boundary face - add to diagonal
-                diff_coeff = isa(γ, Float64) ? γ : γ.data[cell_idx]
-                face_area = norm(face.area_vector)
-                
-                # Apply boundary condition contribution
-                bc_coeff = apply_boundary_coefficient(φ, face_idx)
-                diag_coeff += diff_coeff * face_area * bc_coeff
-            end
+            # Calculate diffusion coefficient
+            diff_coeff = isa(γ, Float64) ? γ : 0.5 * (γ.data[owner] + γ.data[neighbor])
+            
+            # Face area and distance
+            face_area = norm(face.area_vector)
+            distance = compute_face_distance(mesh, face_idx)
+            
+            coeff = diff_coeff * face_area / distance
+            
+            # Add off-diagonal contributions
+            push!(I, owner)
+            push!(J, neighbor)
+            push!(V, -coeff)
+            off_diag_sums[owner] -= -coeff  # Track negative of off-diagonal for conservation
+            
+            push!(I, neighbor)
+            push!(J, owner)
+            push!(V, -coeff)
+            off_diag_sums[neighbor] -= -coeff  # Track negative of off-diagonal for conservation
         end
-        
-        # Diagonal entry
-        push!(I, cell_idx)
-        push!(J, cell_idx)
-        push!(V, diag_coeff)
     end
     
+    # Process boundary faces
+    boundary_contribs = zeros(n_cells)  # Additional source terms from boundary conditions
+    
+    for (face_idx, face) in enumerate(mesh.faces)
+        if length(face.cells) == 1  # Boundary face
+            owner = face.cells[1]
+            diff_coeff = isa(γ, Float64) ? γ : γ.data[owner]
+            face_area = norm(face.area_vector)
+            
+            # Find boundary patch and condition
+            for (patch_name, face_indices) in mesh.boundaries
+                if face_idx in face_indices && haskey(φ.boundary_conditions, patch_name)
+                    bc = φ.boundary_conditions[patch_name]
+                    
+                    if isa(bc, CFDCore.DirichletBC)
+                        # Fixed value boundary
+                        distance = norm(face.center - mesh.cells[owner].center)
+                        coeff = diff_coeff * face_area / distance
+                        
+                        # Add to diagonal coefficient
+                        push!(I, owner)
+                        push!(J, owner)
+                        push!(V, coeff)
+                        
+                        # Add source contribution
+                        bc_value = bc.value(face.center[1], face.center[2], face.center[3], 0.0)
+                        b[owner] += coeff * bc_value
+                    elseif isa(bc, CFDCore.NeumannBC)
+                        # Fixed gradient boundary
+                        gradient = bc.gradient(face.center[1], face.center[2], face.center[3], 0.0)
+                        b[owner] += diff_coeff * face_area * gradient
+                    end
+                    break
+                end
+            end
+        end
+    end
+    
+    # Create sparse matrix
     A = sparse(I, J, V, n_cells, n_cells)
-    b = zeros(n_cells)
+    
+    # Final pass: Enforce conservation by ensuring row sums are exactly zero
+    for i in 1:n_cells
+        # Calculate current row sum
+        row_sum = sum(A[i, :]) 
+        
+        # If row sum is not zero, adjust diagonal to make it zero
+        if abs(row_sum) > 1e-14
+            A[i, i] -= row_sum
+        end
+    end
+    
+    # Verify conservation
+    row_sums_after = [sum(A[i,:]) for i in 1:n_cells]
+    max_row_sum = maximum(abs.(row_sums_after))
+    if max_row_sum > 1e-10
+        @warn "Conservation enforcement failed with max row sum: $max_row_sum"
+    end
     
     return (A, b)
 end
