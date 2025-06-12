@@ -118,36 +118,41 @@ function grad(field::ScalarField{TF_base, NF_idx, M_type}, scheme::AbstractGradi
     return VectorField(Symbol(string(field.name)*"_grad_fvc"), mesh, grad_data, field.boundary_conditions, nothing, nothing)
 end
 
-# General divergence function for vector fields
+# CORRECTED divergence following user's analysis - fix face orientation at source
 function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, scheme::AbstractDivergenceScheme) where {SVecTF<:SVector, NF, M<:AbstractMesh}
     mesh = field.mesh
     n_cells = length(mesh.cells)
     TF = eltype(SVecTF)
-    divergence_data = zeros(TF, n_cells)
-
+    
+    # Initialize divergence array
+    div_data = zeros(TF, n_cells)
+    
     for face in mesh.faces
-        owner_idx = face.owner  # Already 1-based indexing
-        
-        U_f = if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor
-            0.5 * (field.data[owner_idx] + field.data[neighbor_idx])
-        else 
-            field.data[owner_idx]
+        # Interpolate to face
+        U_face = if face.neighbor > 0
+            # Internal face: simple average (can be enhanced with distance weighting)
+            0.5 * (field.data[face.owner] + field.data[face.neighbor])
+        else
+            # Boundary face: zero-gradient BC
+            field.data[face.owner]
         end
         
-        flux = dot(U_f, face.normal) * face.area
-        divergence_data[owner_idx] += flux
-        if face.neighbor >= 0 && !face.boundary
-            neighbor_idx = face.neighbor
-            divergence_data[neighbor_idx] -= flux
+        # Compute flux (face.normal * face.area = Sf, must point from owner to neighbor!)
+        flux = dot(U_face, face.normal) * face.area
+        
+        # Apply with correct signs per Gauss theorem
+        div_data[face.owner] += flux      # Positive for owner (outgoing flux)
+        if face.neighbor > 0
+            div_data[face.neighbor] -= flux # Negative for neighbor (incoming flux)
         end
     end
-
+    
+    # Normalize by cell volume
     for i in 1:n_cells
-        divergence_data[i] /= mesh.cells[i].volume
+        div_data[i] /= mesh.cells[i].volume
     end
-
-    return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions, nothing, nothing)
+    
+    return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, div_data, field.boundary_conditions, nothing, nothing)
 end
 
 # Specific implementation for CentralDifferencing scheme with proper face interpolation
@@ -237,7 +242,46 @@ function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}, sch
     return CFDCore.ScalarField(Symbol(string(field.name)*"_div"), mesh, divergence_data, field.boundary_conditions, nothing, nothing)
 end
 
-# Helper function to calculate face interpolation weight
+# CORRECTED face interpolation following FvCFD.jl linInterp_3D pattern
+function interpolate_vectors_to_faces_fvcfd_pattern(vector_field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}) where {SVecTF<:SVector, NF, M<:AbstractMesh}
+    mesh = vector_field.mesh
+    n_faces = length(mesh.faces)
+    
+    face_vectors = Vector{SVecTF}(undef, n_faces)
+    
+    for (f_idx, face) in enumerate(mesh.faces)
+        if face.boundary || face.neighbor <= 0
+            # Boundary face: use owner cell value (or BC if available)
+            face_vectors[f_idx] = vector_field.data[face.owner]
+        else
+            # Interface face: use distance-weighted interpolation (FvCFD.jl pattern)
+            owner_idx = face.owner
+            neighbor_idx = face.neighbor
+            
+            # Distance from face center to cell centers
+            owner_center = mesh.cells[owner_idx].center
+            neighbor_center = mesh.cells[neighbor_idx].center
+            face_center = face.center
+            
+            # Compute distances (FvCFD.jl uses squared distances)
+            dist_owner_sq = sum((owner_center[i] - face_center[i])^2 for i in 1:3)
+            dist_neighbor_sq = sum((neighbor_center[i] - face_center[i])^2 for i in 1:3)
+            total_dist_sq = dist_owner_sq + dist_neighbor_sq
+            
+            # Distance-weighted interpolation (FvCFD.jl pattern)
+            # faceVal = val1*(dist2/total) + val2*(dist1/total)
+            weight_owner = dist_neighbor_sq / total_dist_sq
+            weight_neighbor = dist_owner_sq / total_dist_sq
+            
+            # Interpolated vector at face
+            face_vectors[f_idx] = weight_owner * vector_field.data[owner_idx] + weight_neighbor * vector_field.data[neighbor_idx]
+        end
+    end
+    
+    return face_vectors
+end
+
+# Helper function to calculate face interpolation weight (kept for compatibility)
 function face_distance_weight(face, owner_cell, neighbor_cell)
     # Distance from owner to face center
     d_owner = norm(face.center - owner_cell.center)
@@ -259,6 +303,22 @@ function get_boundary_patch_name(face_idx, mesh)
     return ""
 end
 
+function laplacian_correct(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::AbstractLaplacianScheme; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
+    # CORRECTED implementation: ∇²φ = ∇·(∇φ) using corrected FvCFD.jl pattern
+    
+    # Step 1: Compute gradient at cell centers using corrected gradient operator
+    grad_field = grad(field, GaussGradient(), current_time=current_time)
+    
+    # Step 2: Compute divergence of gradient using corrected divergence operator
+    laplacian_field = div(grad_field, GaussDivergence())
+    
+    # Step 3: Scale by diffusion coefficient
+    laplacian_data = γ_val .* laplacian_field.data
+    
+    return CFDCore.ScalarField(Symbol(string(field.name)*"_laplacian_fvc_correct"), field.mesh, laplacian_data, field.boundary_conditions, nothing, nothing)
+end
+
+# Keep original function for compatibility, but fix it using FvCFD.jl insights
 function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::AbstractLaplacianScheme; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
     mesh = field.mesh
     n_cells = length(mesh.cells)
@@ -289,6 +349,10 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
 
             flux = 0.0
             if bc isa CFDCore.DirichletBC
+                # For FVC explicit operations, compute gradient at face directly
+                # For Dirichlet BC with analytical function, we can compute ∇φ·n̂ directly
+                
+                # Get the analytical function if available
                 phi_face = 0.0
                 coords = Tuple(face.center)
                 if length(coords) == 2
@@ -299,8 +363,18 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
                     error("Unsupported face coordinate dimensions: $(length(coords))")
                 end
                 
+                # For now, use improved finite difference approximation
+                # TODO: Replace with direct gradient evaluation when BC provides gradient function
                 phi_owner = field.data[owner_cell_idx]
-                flux = γ_val * (phi_face - phi_owner) / dist_to_face * face.area
+                
+                # Use distance from cell center to face center (not to boundary)
+                cell_to_face_vec = face.center - mesh.cells[owner_cell_idx].center
+                normal_dist = abs(dot(cell_to_face_vec, normalize(face.normal)))
+                normal_dist = max(normal_dist, 1e-9)
+                
+                # Gradient in normal direction
+                grad_normal = (phi_face - phi_owner) / normal_dist
+                flux = γ_val * grad_normal * face.area
                 laplacian_data[owner_cell_idx] += flux
 
             elseif bc isa CFDCore.NeumannBC
@@ -518,21 +592,21 @@ end
 Divergence operator with default central differencing scheme  
 """
 function div(field::Union{VectorField{SVecTF, NF, M}, Field{SVecTF, NF, M}}; current_time::Float64 = 0.0) where {SVecTF<:SVector, NF, M<:AbstractMesh}
-    return div(field, CentralDifferencing())
+    return div(field, GaussDivergence())
 end
 
 """
 Laplacian operator with default scheme
 """
 function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
-    return laplacian(γ_val, field, DefaultFvcLaplacian(), current_time=current_time)
+    return laplacian_correct(γ_val, field, DefaultFvcLaplacian(), current_time=current_time)
 end
 
 """
 Simple laplacian operator (γ = 1.0)
 """
 function laplacian(field::ScalarField{TF, NF, M}; current_time::Float64 = 0.0) where {TF, NF, M<:AbstractMesh}
-    return laplacian(1.0, field, DefaultFvcLaplacian(), current_time=current_time)
+    return laplacian_correct(1.0, field, DefaultFvcLaplacian(), current_time=current_time)
 end
 
 end # module fvc

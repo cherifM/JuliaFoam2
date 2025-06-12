@@ -48,8 +48,17 @@ end
 # include("OpenFOAMMeshReader.jl")
 # using .OpenFOAMMeshReader
 
+include("ConsistentMeshFixed.jl")
 include("BlockMesh.jl")
+include("ConservativeMesh.jl")
+include("MeshValidation.jl")
+using .ConsistentMeshFixed
 using .BlockMesh
+using .ConservativeMesh
+using .MeshValidation
+
+# Re-export ConsistentMeshFixed as ConsistentMesh for compatibility
+const ConsistentMesh = ConsistentMeshFixed
 
 function read_openfoam_mesh(case_dir::String)::AbstractMesh
     """

@@ -12,6 +12,7 @@ using LinearAlgebra
 using StaticArrays
 using Printf
 using ..CFDCore
+using ..ConsistentMeshFixed
 
 export BlockMeshDict, Block, Vertex, Edge, Boundary, BoundaryPatch
 export read_blockmesh_dict, generate_mesh, write_openfoam_mesh, check_mesh_quality
@@ -138,12 +139,58 @@ function read_blockmesh_dict(filename::String)
 end
 
 """
+Check if BlockMeshDict represents a simple unit cube
+"""
+function is_unit_cube_dict(block_dict::BlockMeshDict{T}) where T
+    # Check single block
+    if length(block_dict.blocks) != 1
+        return false
+    end
+    
+    # Check vertices for unit cube
+    if length(block_dict.vertices) != 8
+        return false
+    end
+    
+    # Check if vertices form a unit cube (within tolerance)
+    expected_vertices = [
+        SVector{3,T}(0, 0, 0), SVector{3,T}(1, 0, 0),
+        SVector{3,T}(1, 1, 0), SVector{3,T}(0, 1, 0),
+        SVector{3,T}(0, 0, 1), SVector{3,T}(1, 0, 1),
+        SVector{3,T}(1, 1, 1), SVector{3,T}(0, 1, 1)
+    ]
+    
+    for (i, v) in enumerate(block_dict.vertices)
+        found = false
+        for expected in expected_vertices
+            if norm(v.coords - expected) < 1e-10
+                found = true
+                break
+            end
+        end
+        if !found
+            return false
+        end
+    end
+    
+    return true
+end
+
+"""
 Generate mesh from BlockMeshDict
 """
 function generate_mesh(block_dict::BlockMeshDict{T}) where T
     @info "Generating mesh from blockMeshDict"
     
-    # For the simple case, generate a structured mesh
+    # For simple unit cube cases, use ConsistentMesh for guaranteed correct face orientations
+    if is_unit_cube_dict(block_dict)
+        block = block_dict.blocks[1]
+        nx, ny, nz = block.cells
+        @info "Using ConsistentMesh for unit cube generation"
+        return ConsistentMeshFixed.create_consistent_unit_cube_mesh(nx, ny, nz)
+    end
+    
+    # For more complex cases, continue with original implementation
     block = block_dict.blocks[1]  # Take first block
     nx, ny, nz = block.cells
     

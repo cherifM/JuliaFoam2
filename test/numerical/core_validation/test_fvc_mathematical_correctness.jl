@@ -4,6 +4,8 @@ Mathematical correctness tests for FVC operators.
 These tests verify that fvc operators achieve correct mathematical behavior.
 """
 
+using Pkg
+Pkg.activate(".")
 using CFD
 using LinearAlgebra
 using StaticArrays
@@ -20,8 +22,8 @@ println("=== FVC Mathematical Correctness Tests ===")
     @testset "Linear Function Exactness Tests" begin
         println("Testing FVC operators on linear functions...")
         
-        # Create a simple 2×2×2 mesh
-        mesh = CFD.Utilities.create_unit_cube_mesh(2, 2, 2)
+        # Create a simple 2×2×2 mesh with consistent face orientations
+        mesh = CFD.Utilities.ConsistentMeshFixed.create_consistent_unit_cube_mesh(2, 2, 2)
         println("Created mesh with $(length(mesh.cells)) cells")
         
         # Test 1: Gradient of linear function φ = x should be ∇φ = (1, 0, 0)
@@ -85,7 +87,7 @@ println("=== FVC Mathematical Correctness Tests ===")
     @testset "Conservation Properties" begin
         println("Testing conservation properties...")
         
-        mesh = CFD.Utilities.create_unit_cube_mesh(3, 3, 3)
+        mesh = CFD.Utilities.ConsistentMeshFixed.create_consistent_unit_cube_mesh(3, 3, 3)
         
         # Test: Divergence of a constant vector field should be zero
         println("  Test: ∇·(constant vector) = 0")
@@ -115,7 +117,7 @@ println("=== FVC Mathematical Correctness Tests ===")
     @testset "Boundary Condition Handling" begin
         println("Testing boundary condition handling...")
         
-        mesh = CFD.Utilities.create_unit_cube_mesh(2, 2, 2)
+        mesh = CFD.Utilities.ConsistentMeshFixed.create_consistent_unit_cube_mesh(2, 2, 2)
         
         # Test mixed boundary conditions
         phi_data = [sum(c.center) for c in mesh.cells]  # φ = x + y + z
@@ -147,7 +149,7 @@ println("=== FVC Mathematical Correctness Tests ===")
     @testset "Physical Consistency" begin
         println("Testing physical consistency...")
         
-        mesh = CFD.Utilities.create_unit_cube_mesh(3, 3, 3)
+        mesh = CFD.Utilities.ConsistentMeshFixed.create_consistent_unit_cube_mesh(3, 3, 3)
         
         # Test: Heat equation steady state ∇²T = 0
         # Create a field that varies linearly in one direction

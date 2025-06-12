@@ -156,11 +156,11 @@ function gradient(field::CFDCore.Field; scheme::AbstractGradientScheme=GaussGrad
 end
 
 """
-    divergence(field; scheme=CentralDifferencing())
+    divergence(field; scheme=GaussDivergence())
 
 Convenience function for divergence operator with default parameters.
 """
-function divergence(field::Union{CFDCore.VectorField, CFDCore.Field}; scheme::AbstractDivergenceScheme=CentralDifferencing())
+function divergence(field::Union{CFDCore.VectorField, CFDCore.Field}; scheme::AbstractDivergenceScheme=GaussDivergence())
     return fvc.div(field, scheme)
 end
 

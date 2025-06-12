@@ -9,9 +9,8 @@ using StaticArrays
 using Test
 using CFD.CFDCore: ScalarField, Face, Cell, Node, UnstructuredMesh
 
-# Include the corrected FVM module
-include("../../src/Numerics/fvm.jl")
-using .fvm
+# Use the CFD module's FVM implementation
+using CFD.Numerics: fvm
 
 # Create 1D mesh for testing
 function create_1d_mesh(n_cells::Int, L::Float64=1.0)
