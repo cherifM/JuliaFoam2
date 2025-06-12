@@ -57,254 +57,33 @@ end # module fvc
 """
 Finite Volume Method (fvm) - Implicit operations
 Similar to OpenFOAM's fvm namespace for implicit finite volume operations
+
+This module provides OpenFOAM-style aliases to the verified core FVM implementation.
 """
 module fvm
 
 using ...CFDCore
-using SparseArrays
-using LinearAlgebra
+import ...Numerics: fvm as Nfvm
 
 export laplacian, div, ddt, grad, Su, Sp
 export solve, relax, residual
 
-"""
-Implicit laplacian operator
-    fvm::laplacian(γ, φ) - Create implicit laplacian matrix
-"""
-function laplacian(γ::Union{Float64,ScalarField}, φ::ScalarField)
-    mesh = φ.mesh
-    n_cells = length(mesh.cells)
-    
-    # Build coefficient matrix
-    I = Int[]
-    J = Int[]
-    V = Float64[]
-    b = zeros(n_cells)
-    
-    # First pass: Accumulate off-diagonal coefficients and initial diagonal contributions
-    off_diag_sums = zeros(n_cells)  # To track sum of off-diagonal entries for each row
-    
-    # Process internal faces
-    for (face_idx, face) in enumerate(mesh.faces)
-        if length(face.cells) == 2  # Internal face
-            owner = face.cells[1]
-            neighbor = face.cells[2]
-            
-            # Calculate diffusion coefficient
-            diff_coeff = isa(γ, Float64) ? γ : 0.5 * (γ.data[owner] + γ.data[neighbor])
-            
-            # Face area and distance
-            face_area = norm(face.area_vector)
-            distance = compute_face_distance(mesh, face_idx)
-            
-            coeff = diff_coeff * face_area / distance
-            
-            # Add off-diagonal contributions
-            push!(I, owner)
-            push!(J, neighbor)
-            push!(V, -coeff)
-            off_diag_sums[owner] -= -coeff  # Track negative of off-diagonal for conservation
-            
-            push!(I, neighbor)
-            push!(J, owner)
-            push!(V, -coeff)
-            off_diag_sums[neighbor] -= -coeff  # Track negative of off-diagonal for conservation
-        end
-    end
-    
-    # Process boundary faces
-    boundary_contribs = zeros(n_cells)  # Additional source terms from boundary conditions
-    
-    for (face_idx, face) in enumerate(mesh.faces)
-        if length(face.cells) == 1  # Boundary face
-            owner = face.cells[1]
-            diff_coeff = isa(γ, Float64) ? γ : γ.data[owner]
-            face_area = norm(face.area_vector)
-            
-            # Find boundary patch and condition
-            for (patch_name, face_indices) in mesh.boundaries
-                if face_idx in face_indices && haskey(φ.boundary_conditions, patch_name)
-                    bc = φ.boundary_conditions[patch_name]
-                    
-                    if isa(bc, CFDCore.DirichletBC)
-                        # Fixed value boundary
-                        distance = norm(face.center - mesh.cells[owner].center)
-                        coeff = diff_coeff * face_area / distance
-                        
-                        # Add to diagonal coefficient
-                        push!(I, owner)
-                        push!(J, owner)
-                        push!(V, coeff)
-                        
-                        # Add source contribution
-                        bc_value = bc.value(face.center[1], face.center[2], face.center[3], 0.0)
-                        b[owner] += coeff * bc_value
-                    elseif isa(bc, CFDCore.NeumannBC)
-                        # Fixed gradient boundary
-                        gradient = bc.gradient(face.center[1], face.center[2], face.center[3], 0.0)
-                        b[owner] += diff_coeff * face_area * gradient
-                    end
-                    break
-                end
-            end
-        end
-    end
-    
-    # Create sparse matrix
-    A = sparse(I, J, V, n_cells, n_cells)
-    
-    # Final pass: Enforce conservation by ensuring row sums are exactly zero
-    for i in 1:n_cells
-        # Calculate current row sum
-        row_sum = sum(A[i, :]) 
-        
-        # If row sum is not zero, adjust diagonal to make it zero
-        if abs(row_sum) > 1e-14
-            A[i, i] -= row_sum
-        end
-    end
-    
-    # Verify conservation
-    row_sums_after = [sum(A[i,:]) for i in 1:n_cells]
-    max_row_sum = maximum(abs.(row_sums_after))
-    if max_row_sum > 1e-10
-        @warn "Conservation enforcement failed with max row sum: $max_row_sum"
-    end
-    
-    return (A, b)
-end
+# Alias to the verified core implementation
+const laplacian = Nfvm.laplacian
 
-"""
-Implicit time derivative
-    fvm::ddt(ρ, φ) - Create time derivative matrix
-"""
-function ddt(ρ::Union{Float64,ScalarField}, φ::ScalarField, Δt::Float64)
-    mesh = φ.mesh
-    n_cells = length(mesh.cells)
-    
-    # Diagonal matrix for time derivative
-    I = collect(1:n_cells)
-    J = collect(1:n_cells)
-    V = Float64[]
-    
-    for (cell_idx, cell) in enumerate(mesh.cells)
-        density = isa(ρ, Float64) ? ρ : ρ.data[cell_idx]
-        coeff = density * cell.volume / Δt
-        push!(V, coeff)
-    end
-    
-    A = sparse(I, J, V, n_cells, n_cells)
-    
-    # Source term from old time step
-    b = zeros(n_cells)
-    for (cell_idx, cell) in enumerate(mesh.cells)
-        density = isa(ρ, Float64) ? ρ : ρ.data[cell_idx]
-        b[cell_idx] = density * cell.volume * φ.old[cell_idx] / Δt
-    end
-    
-    return (A, b)
-end
+# Alias to the verified core implementation
+const ddt = Nfvm.ddt
 
-"""
-Source term (explicit)
-    fvm::Su(S) - Explicit source term
-"""
-function Su(S::Union{Float64,ScalarField}, mesh::AbstractMesh)
-    n_cells = length(mesh.cells)
-    b = zeros(n_cells)
-    
-    for (cell_idx, cell) in enumerate(mesh.cells)
-        source = isa(S, Float64) ? S : S.data[cell_idx]
-        b[cell_idx] = source * cell.volume
-    end
-    
-    return (spzeros(n_cells, n_cells), b)
-end
+# Alias to the verified core implementation
+const Su = Nfvm.Su
 
-"""
-Source term (implicit)
-    fvm::Sp(S, φ) - Implicit source term
-"""
-function Sp(S::Union{Float64,ScalarField}, φ::ScalarField)
-    mesh = φ.mesh
-    n_cells = length(mesh.cells)
-    
-    I = collect(1:n_cells)
-    J = collect(1:n_cells)
-    V = Float64[]
-    
-    for (cell_idx, cell) in enumerate(mesh.cells)
-        source_coeff = isa(S, Float64) ? S : S.data[cell_idx]
-        push!(V, -source_coeff * cell.volume)  # Negative for implicit
-    end
-    
-    A = sparse(I, J, V, n_cells, n_cells)
-    b = zeros(n_cells)
-    
-    return (A, b)
-end
+# Alias to the verified core implementation
+const Sp = Nfvm.Sp
 
-# Helper functions
-function compute_face_distance(mesh::AbstractMesh, face_idx::Int)
-    # Calculate distance between cell centers across face
-    face = mesh.faces[face_idx]
-    if length(face.cells) == 2
-        cell1 = mesh.cells[face.cells[1]]
-        cell2 = mesh.cells[face.cells[2]]
-        return norm(cell1.center - cell2.center)
-    else
-        # Boundary face - distance to face center
-        cell = mesh.cells[face.cells[1]]
-        return norm(cell.center - face.center)
-    end
-end
-
-function apply_boundary_coefficient(φ::ScalarField, face_idx::Int)
-    """
-    Apply proper boundary coefficient based on boundary condition type
-    """
-    try
-        # Get the face
-        mesh = φ.mesh
-        if face_idx <= 0 || face_idx > length(mesh.faces)
-            return 1.0  # Default coefficient
-        end
-        
-        face = mesh.faces[face_idx]
-        
-        # Find which boundary patch this face belongs to
-        for (patch_name, face_indices) in mesh.boundaries
-            if face_idx in face_indices
-                # Get boundary condition for this patch
-                if haskey(φ.boundary_conditions, patch_name)
-                    bc = φ.boundary_conditions[patch_name]
-                    
-                    # Apply coefficient based on BC type
-                    if isa(bc, CFDCore.DirichletBC)
-                        # For Dirichlet BC, coefficient is typically 1.0
-                        return 1.0
-                    elseif isa(bc, CFDCore.NeumannBC)
-                        # For Neumann BC, coefficient is 0.0 (no contribution to matrix diagonal)
-                        return 0.0
-                    elseif isa(bc, CFDCore.RobinBC)
-                        # For Robin BC, coefficient is β (normal gradient coefficient)
-                        return bc.β
-                    else
-                        # Unknown BC type, use default
-                        return 1.0
-                    end
-                end
-            end
-        end
-        
-        # No boundary condition found, default coefficient
-        return 1.0
-        
-    catch e
-        @warn "Error applying boundary coefficient: $e"
-        return 1.0  # Safe fallback
-    end
-end
+# Additional aliases for convenience
+const div = Nfvm.div
+const solve = Nfvm.solve
+const relax! = Nfvm.relax!
 
 end # module fvm
 

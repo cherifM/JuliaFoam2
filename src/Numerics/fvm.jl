@@ -100,10 +100,10 @@ function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0
     end
     
     # Process boundary faces for Dirichlet and Neumann BCs
-    for face in mesh.faces
+    for (face_idx, face) in enumerate(mesh.faces)
         if face.boundary
             owner = face.owner
-            bc = get_boundary_condition(field, face)
+            bc = get_boundary_condition(field, face_idx)
             
             # Face area vector
             S_f = face.normal * face.area
@@ -133,51 +133,10 @@ function laplacian(gamma::Float64, field::ScalarField; current_time::Float64=0.0
         end
     end
     
-    # CRITICAL: Rigorous enforcement of conservation
-    # For each row in the matrix, force the sum to be EXACTLY zero
-    # by adjusting the diagonal coefficient
-    for i in 1:num_cells
-        # Calculate row sum excluding the diagonal term
-        off_diag_sum = sum(A[i, :]) - A[i, i]
-        
-        # Set diagonal to negative of off-diagonal sum to enforce row sum = 0
-        A[i, i] = -off_diag_sum
-    end
+    # Note: Conservation is naturally satisfied by the symmetric assembly of internal faces.
+    # Boundary conditions add extra terms that should NOT be included in conservation.
+    # Do NOT enforce row sums to zero after BC application as this makes the matrix singular.
     
-    # Verification step - check all row sums are now zero
-    row_sums = [sum(A[i, :]) for i in 1:num_cells]
-    max_abs_sum = maximum(abs.(row_sums))
-    
-    if max_abs_sum > 1e-12
-        @warn "Conservation enforcement failed. Max row sum: $max_abs_sum"
-    else
-        @info "Conservation strictly enforced. Max row sum: $max_abs_sum"
-    end
-    
-    # Final verification of conservation
-    row_sums = [sum(A[i, :]) for i in 1:num_cells]
-    max_row_sum = maximum(abs.(row_sums))
-    mean_row_sum = sum(abs.(row_sums)) / length(row_sums)
-    
-    if max_row_sum > 1e-10
-        @warn "Conservation check - Max row sum: ", max_row_sum, 
-              " (mean: ", mean_row_sum, ")"
-        
-        # Additional debug info for problematic rows
-        for i in 1:min(5, num_cells)  # Limit to first 5 rows to avoid too much output
-            if abs(row_sums[i]) > 1e-10
-                @warn "Row ", i, " has sum ", row_sums[i], " (cell center: ", mesh.cells[i].center, ")"
-                # Print non-zero entries in this row
-                for j in 1:min(5, num_cells)  # Limit to first 5 columns
-                    if abs(A[i,j]) > 1e-10
-                        @warn "  - Column ", j, ": ", A[i,j], " (cell center: ", mesh.cells[j].center, ")"
-                    end
-                end
-            end
-        end
-    end
-    
-    @info "Sparse matrix created successfully"
     
     # Create and return FvMatrix directly
     return FvMatrix(A, b)
@@ -343,7 +302,7 @@ function Sp(source::Union{Float64, Vector{Float64}}, field::ScalarField)
 end
 
 """
-Helper function to get boundary condition for a face
+Helper function to get boundary condition for a face index
 """
 function get_boundary_condition(field::ScalarField, face_idx::Int)
     for (patch_name, faces_indices) in field.mesh.boundaries
