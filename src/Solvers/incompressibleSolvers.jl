@@ -5,6 +5,7 @@ using ...CFDCore
 using ...CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..Numerics: GaussGradient, DefaultFvcLaplacian, CentralDifferencing, StandardConvectionScheme, AbstractInterpolationScheme
 using ..Numerics.fvc # For fvc.laplacian fvc and fvm
+using ..RhieChowInterpolation  # Import Rhie-Chow interpolation functions
 # Import necessary items from the LinearSolvers submodule
 # Note: These imports may fail if LinearSolvers module doesn't export them properly
 # using ...Solvers: AbstractLinearSolver, solve!, SolverResult 

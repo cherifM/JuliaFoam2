@@ -30,6 +30,13 @@ export gpu_predictor_step!, gpu_corrector_step!, gpu_solve!
 export GPUVectorField, GPUScalarField, create_gpu_fields
 export benchmark_gpu_performance
 
+# Rhie-Chow interpolation exports
+export rhie_chow_velocity_interpolation!, compute_momentum_diagonal_coefficients!
+export validate_rhie_chow_interpolation
+
+# Improved SIMPLE solver exports
+export solve_simple_improved!
+
 # Solver Unicode symbols for enhanced CFD notation
 export 𝒫, 𝒰, 𝒯  # Pressure, velocity, and time operators
 export ∂t, δt  # Time derivative and time step symbols
@@ -56,9 +63,16 @@ using .DeveloperTools: @quick_solver, @test_idea, benchmark_solvers, optimize_so
 include("linearSolvers.jl")
 using .LinearSolvers
 
+# Include Rhie-Chow interpolation for pressure-velocity coupling
+include("rhie_chow.jl")
+using .RhieChowInterpolation
+
 # Include incompressible flow solvers (like PISO)
 include("incompressibleSolvers.jl")
 using .IncompressibleSolvers
+
+# Include improved SIMPLE solver with Rhie-Chow
+include("improved_simple.jl")
 
 # Include parallel HPC solvers
 include("parallelSolvers.jl")

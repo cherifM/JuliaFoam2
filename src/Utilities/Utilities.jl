@@ -15,7 +15,6 @@ export ∫, ∮, Σ  # Integration symbols
 
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, UnstructuredMesh, StructuredMesh, TensorField
-using ..Numerics # For fvc, fvm, etc. if used by utility functions implicitly
 using Printf   # For @sprintf
 using StaticArrays # For SVector in calculate_forces
 using LinearAlgebra: normalize, norm, cross # For vector operations
@@ -52,10 +51,12 @@ include("ConsistentMeshFixed.jl")
 include("BlockMesh.jl")
 include("ConservativeMesh.jl")
 include("MeshValidation.jl")
+include("Diagnostics/CFDDoctor.jl")
 using .ConsistentMeshFixed
 using .BlockMesh
 using .ConservativeMesh
 using .MeshValidation
+using .CFDDoctor
 
 # Re-export ConsistentMeshFixed as ConsistentMesh for compatibility
 const ConsistentMesh = ConsistentMeshFixed
@@ -1078,5 +1079,22 @@ function Σ(field::Union{ScalarField, VectorField})
         return sum(norm(v) for v in field.data)
     end
 end
+
+# ============================================================================
+# SIMPLE Solver Debugging Tools
+# ============================================================================
+
+# Include debugging modules
+include("SIMPLEDebugger.jl")
+include("PressureMatrixDebugger.jl")
+
+# Re-export debugging functions
+using .SIMPLEDebugger
+using .PressureMatrixDebugger
+
+export debug_simple_solver, analyze_pressure_matrix, test_momentum_operators
+export compute_velocity_divergence, track_solver_residuals, create_debug_plots
+export debug_pressure_matrix, assemble_reference_poisson, validate_pressure_bc
+export check_matrix_properties, create_small_test_matrix, fix_pressure_reference!
 
 end # module Utilities
