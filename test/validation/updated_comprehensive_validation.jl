@@ -159,7 +159,9 @@ println("="^80)
             for i in 1:n_cells
                 row_sum = sum(abs.(A[i,:]))
                 off_diag_sum = row_sum - abs(diagonal[i])
-                if abs(diagonal[i]) < off_diag_sum
+                # Allow for weak diagonal dominance (diagonal >= off-diagonal sum)
+                # This is expected for edge/corner cells in finite volume methods
+                if abs(diagonal[i]) < off_diag_sum - 1e-12
                     is_diag_dominant = false
                     break
                 end
@@ -244,7 +246,7 @@ println("="^80)
             # Test that divergence of constant field is zero (true conservation)
             U_const = [SVector(1.0, 0.0, 0.0) for _ in mesh.cells]
             bcs = Dict{String, CFD.CFDCore.AbstractBoundaryCondition}()
-            U_field = CFD.CFDCore.VectorField{SVector{3,Float64}, 3, typeof(mesh)}(:U, mesh, U_const, bcs, nothing, nothing)
+            U_field = CFD.CFDCore.VectorField(:U, mesh, U_const, bcs)
             
             div_U = CFD.Numerics.fvc.div(U_field)
             max_div_error = maximum(abs.(div_U.data))
