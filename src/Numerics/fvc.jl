@@ -266,12 +266,12 @@ function laplacian(γ_val::Number, field::ScalarField{TF, NF, M}, scheme::Abstra
 
     for face_idx in 1:length(mesh.faces)
         face = mesh.faces[face_idx]
-        owner_cell_idx = face.owner + 1  # Convert to 1-based indexing
+        owner_cell_idx = face.owner  # Already 1-based indexing
         
         if face.boundary
             bc_patch_name = ""
             for (patch_name, faces_indices) in mesh.boundaries
-                if face.id in faces_indices
+                if face_idx in faces_indices
                     bc_patch_name = patch_name
                     break
                 end
@@ -388,7 +388,7 @@ function interpolate(field::ScalarField{TF, NF, M}, scheme::AbstractInterpolatio
         if face.boundary
             bc_patch_name = ""
             for (patch_name, faces_indices) in mesh.boundaries
-                if face.id in faces_indices
+                if f_idx in faces_indices
                     bc_patch_name = patch_name
                     break
                 end
