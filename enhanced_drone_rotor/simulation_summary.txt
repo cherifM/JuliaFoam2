@@ -1,2 +1,0 @@
-Drone CFD Simulation Summary
-===========================

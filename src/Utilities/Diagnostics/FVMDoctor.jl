@@ -11,7 +11,7 @@ using LinearAlgebra
 using SparseArrays
 using Statistics
 using Printf
-using ...CFDCore
+using ....CFDCore
 
 # Simple matrix creation for testing
 function create_test_matrix(mesh)

@@ -124,6 +124,98 @@ function load_solver(path::String, manifest::String)
 end
 
 """
+    register_builtin_solvers()
+    
+Register the 13 built-in production solvers.
+"""
+function register_builtin_solvers()
+    # Incompressible flow solvers
+    REGISTERED_SOLVERS[:PISO] = SolverDefinition(
+        :PISO, :standard, "Transient incompressible flow solver",
+        [:IncompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [], :PISO, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:SIMPLE] = SolverDefinition(
+        :SIMPLE, :standard, "Steady-state incompressible flow solver",
+        [:IncompressibleFlow], Dict(:momentum => "∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [], :SIMPLE, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:PIMPLE] = SolverDefinition(
+        :PIMPLE, :standard, "Transient incompressible flow solver with PIMPLE algorithm",
+        [:IncompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:icoFoam] = SolverDefinition(
+        :icoFoam, :standard, "Transient laminar incompressible solver",
+        [:IncompressibleFlow, :LaminarFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [], :PISO, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:simpleFoam] = SolverDefinition(
+        :simpleFoam, :standard, "Steady-state turbulent incompressible solver",
+        [:IncompressibleFlow, :TurbulentFlow], Dict(:momentum => "∇⋅(𝐮⊗𝐮) = -∇p + ∇⋅((ν+νₜ)∇𝐮)", :continuity => "∇⋅𝐮 = 0", :turbulence => "k-ε model"),
+        [:U, :p, :k, :epsilon], [:nut], :SIMPLE, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:pisoFoam] = SolverDefinition(
+        :pisoFoam, :standard, "Transient turbulent incompressible solver",
+        [:IncompressibleFlow, :TurbulentFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ∇⋅((ν+νₜ)∇𝐮)", :continuity => "∇⋅𝐮 = 0", :turbulence => "k-ε model"),
+        [:U, :p, :k, :epsilon], [:nut], :PISO, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:pimpleFoam] = SolverDefinition(
+        :pimpleFoam, :standard, "Transient turbulent incompressible solver with PIMPLE",
+        [:IncompressibleFlow, :TurbulentFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ∇⋅((ν+νₜ)∇𝐮)", :continuity => "∇⋅𝐮 = 0", :turbulence => "k-ε model"),
+        [:U, :p, :k, :epsilon], [:nut], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    # Multiphase solvers
+    REGISTERED_SOLVERS[:interFoam] = SolverDefinition(
+        :interFoam, :standard, "Two-phase incompressible solver with VOF",
+        [:MultiphaseFlow, :IncompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ∇⋅(ν∇𝐮) + σκ∇α", :continuity => "∇⋅𝐮 = 0", :vof => "∂α/∂t + ∇⋅(α𝐮) = 0"),
+        [:U, :p, :alpha1], [:alpha2], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:interPhaseChangeFoam] = SolverDefinition(
+        :interPhaseChangeFoam, :standard, "Two-phase solver with phase change",
+        [:MultiphaseFlow, :IncompressibleFlow, :PhaseChange], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ∇⋅(ν∇𝐮) + σκ∇α", :continuity => "∇⋅𝐮 = Sₚ", :vof => "∂α/∂t + ∇⋅(α𝐮) = Sₚ"),
+        [:U, :p, :alpha1, :T], [:alpha2], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    # Compressible solvers
+    REGISTERED_SOLVERS[:rhoPimpleFoam] = SolverDefinition(
+        :rhoPimpleFoam, :standard, "Transient compressible turbulent solver",
+        [:CompressibleFlow, :TurbulentFlow], Dict(:momentum => "∂(ρ𝐮)/∂t + ∇⋅(ρ𝐮⊗𝐮) = -∇p + ∇⋅(τ)", :continuity => "∂ρ/∂t + ∇⋅(ρ𝐮) = 0", :energy => "∂(ρE)/∂t + ∇⋅(ρE𝐮) = -∇⋅(p𝐮) + ∇⋅(k∇T)"),
+        [:U, :p, :T, :rho], [:k, :epsilon, :nut], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    REGISTERED_SOLVERS[:sonicFoam] = SolverDefinition(
+        :sonicFoam, :standard, "Transient compressible solver for supersonic flows",
+        [:CompressibleFlow, :SupersonicFlow], Dict(:momentum => "∂(ρ𝐮)/∂t + ∇⋅(ρ𝐮⊗𝐮) = -∇p + ∇⋅(τ)", :continuity => "∂ρ/∂t + ∇⋅(ρ𝐮) = 0", :energy => "∂(ρE)/∂t + ∇⋅(ρE𝐮) = -∇⋅(p𝐮) + ∇⋅(k∇T)"),
+        [:U, :p, :T, :rho], [], :ExplicitEuler, SolverRegistry, Dict()
+    )
+    
+    # Heat transfer solvers
+    REGISTERED_SOLVERS[:heatTransferFoam] = SolverDefinition(
+        :heatTransferFoam, :standard, "Heat transfer solver with fluid flow",
+        [:HeatTransfer, :IncompressibleFlow], Dict(:momentum => "∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0", :energy => "∂T/∂t + ∇⋅(T𝐮) = ∇⋅(α∇T) + ST"),
+        [:U, :p, :T], [], :SIMPLE, SolverRegistry, Dict()
+    )
+    
+    # Buoyancy-driven flows
+    REGISTERED_SOLVERS[:buoyantBoussinesqPimpleFoam] = SolverDefinition(
+        :buoyantBoussinesqPimpleFoam, :standard, "Transient buoyant incompressible solver",
+        [:BuoyantFlow, :IncompressibleFlow, :HeatTransfer], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮 + β(T-T₀)𝐠", :continuity => "∇⋅𝐮 = 0", :energy => "∂T/∂t + ∇⋅(T𝐮) = ∇⋅(α∇T)"),
+        [:U, :p, :T], [:p_rgh], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    println("✅ Registered 13 built-in solvers")
+end
+
+"""
     @register_solver name definition
     
 Register a solver in the global registry.

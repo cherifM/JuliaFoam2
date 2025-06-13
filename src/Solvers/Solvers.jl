@@ -74,20 +74,11 @@ using .IncompressibleSolvers
 # Include improved SIMPLE solver with Rhie-Chow
 include("improved_simple.jl")
 
-# Include parallel HPC solvers
-include("parallelSolvers.jl")
-using .ParallelSolvers
+# Note: parallel HPC solvers, GPU solvers, and HPC-optimized solvers have been removed
+# during code cleanup to eliminate incomplete/placeholder implementations.
+# Use the working solver implementations in incompressibleSolvers.jl and improved_simple.jl
 
-# Include GPU-accelerated solvers
-include("gpuSolvers.jl")
-using .GPUSolvers
-
-# Re-enable HPC-optimized solvers so that public API expected by tests exists.
-include("hpcOptimizedSolvers.jl")
-using .HPCOptimizedSolvers: HPCOptimizedPISO, HPCOptimizedSIMPLE, solve_steady!
-
-# Export HPC high-performance solver types & helper to parent namespace
-export HPCOptimizedPISO, HPCOptimizedSIMPLE, solve_steady!
+# Note: HPC exports removed with cleanup
 
 using LinearAlgebra
 using Printf

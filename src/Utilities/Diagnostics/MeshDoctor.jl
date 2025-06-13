@@ -11,7 +11,7 @@ using LinearAlgebra
 using StaticArrays
 using Statistics
 using Printf
-using ...CFDCore
+using ....CFDCore
 
 export mesh_doctor, diagnose_mesh, mesh_health_report, mesh_quality_metrics
 export diagnose_connectivity, diagnose_geometry, diagnose_boundaries

@@ -581,50 +581,9 @@ function solve_simple!(
         # Create Rhie-Chow corrected flux field
         phi_star_rhiechow = copy(phi_face_flux.data)
         
-        # Apply Rhie-Chow correction for internal faces
-        for face_idx in 1:num_faces
-            face = mesh.faces[face_idx]
-            
-            if !face.boundary
-                # Get owner and neighbor cells
-                owner_cell_idx = face.owner
-                neighbor_cell_idx = face.neighbor
-                
-                # Get interpolation weight for this face
-                weight = face_weights[face_idx]
-                
-                # Face normal vector
-                S_f = face.normal * face.area  # Area vector (magnitude * direction)
-                
-                # 1. Interpolate 1/a_p to face
-                gamma_f = (1.0 - weight) * gamma_p_prime_cell[owner_cell_idx] + 
-                          weight * gamma_p_prime_cell[neighbor_cell_idx]
-                
-                # 2. Interpolate pressure gradient to face
-                grad_p_f = (1.0 - weight) * grad_p.data[owner_cell_idx] + 
-                           weight * grad_p.data[neighbor_cell_idx]
-                
-                # 3. Calculate Rhie-Chow correction to face flux
-                # Remove the interpolated pressure gradient component and add explicitly calculated one
-                # phi_star_rhiechow = phi_star - gamma_f * (grad_p_interp - grad_p_explicit) ⋅ S_f
-                
-                # Direct pressure difference along cell-centers line
-                d_vec = mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center
-                dist_centers = norm(d_vec)
-                unit_d = d_vec / dist_centers
-                
-                # Explicit face normal gradient based on pressure difference
-                dp_dn_explicit = (p_field.data[neighbor_cell_idx] - p_field.data[owner_cell_idx]) / dist_centers
-                
-                # Project the interpolated pressure gradient onto face normal
-                dp_dn_interp = dot(grad_p_f, unit_d)
-                
-                # Apply the Rhie-Chow correction to face flux
-                # Add the difference between explicit and interpolated pressure gradient
-                rhiechow_correction = gamma_f * (dp_dn_explicit - dp_dn_interp) * face.area
-                phi_star_rhiechow[face_idx] += rhiechow_correction
-            end
-        end
+        # Apply proper Rhie-Chow correction following standard CFD approach
+        # This is critical for mass conservation
+        apply_rhie_chow_correction!(phi_star_rhiechow, p_field, gamma_p_prime_cell, mesh)
         
         # 4.3 Setup and solve the pressure correction equation
         # This uses the Rhie-Chow corrected fluxes for the right-hand side
@@ -652,15 +611,15 @@ function solve_simple!(
             end
         end
         
-        # Calculate the RHS: divergence of Rhie-Chow corrected flux field
-        phi_star_rhiechow_field = ScalarField(:phi_star_rhiechow, mesh, phi_star_rhiechow, Dict{String, AbstractBoundaryCondition}())
-        div_phi_star = fvc.div_face_flux(phi_star_rhiechow_field)
+        # Calculate the RHS: divergence of face volume fluxes (following standard CFD approach)
+        # We need to calculate divergence of volume fluxes properly
+        div_phi_star_data = calculate_flux_divergence(phi_star_rhiechow, mesh)
         
         # RHS of pressure correction equation is negative divergence
         # Because we want p' such that div(U_new) = 0
         # And div(U*) + div(U') = 0, so div(U') = -div(U*)
         for i in 1:num_cells
-            b_p_prime[i] = -div_phi_star.data[i] * mesh.cells[i].volume
+            b_p_prime[i] = -div_phi_star_data[i] * mesh.cells[i].volume
         end
         
         # 4.4 Solve pressure correction equation
@@ -820,6 +779,70 @@ function solve!(solver, A, x, b)
         @warn "Linear solve failed: $e"
         fill!(x, 0.0)  # Zero solution if solve fails
         return (residual=Inf, converged=false)
+    end
+end
+
+# Conservative flux divergence calculation following standard CFD approach
+function calculate_flux_divergence(face_flux_data::Vector{Float64}, mesh::AbstractMesh)
+    num_cells = length(mesh.cells)
+    div_data = zeros(Float64, num_cells)
+    
+    # Loop over all faces and accumulate flux contributions
+    for face_idx in 1:length(mesh.faces)
+        face = mesh.faces[face_idx]
+        flux_val = face_flux_data[face_idx]
+        
+        # Owner cell gets positive contribution (outgoing flux)
+        div_data[face.owner] += flux_val
+        
+        # Neighbor cell gets negative contribution (incoming flux) - only for internal faces
+        if !face.boundary && face.neighbor > 0
+            div_data[face.neighbor] -= flux_val
+        end
+    end
+    
+    # Normalize by cell volume to get divergence
+    for i in 1:num_cells
+        div_data[i] /= mesh.cells[i].volume
+    end
+    
+    return div_data
+end
+
+# Apply Rhie-Chow correction to face fluxes following standard CFD approach
+function apply_rhie_chow_correction!(face_flux_data::Vector{Float64}, p_field::ScalarField, gamma_cell::Vector{Float64}, mesh::AbstractMesh)
+    num_faces = length(mesh.faces)
+    
+    # Apply correction only to internal faces
+    for face_idx in 1:num_faces
+        face = mesh.faces[face_idx]
+        
+        # Only correct internal faces
+        if !face.boundary && face.neighbor > 0
+            owner_cell_idx = face.owner
+            neighbor_cell_idx = face.neighbor
+            
+            # Calculate face-centered 1/a_p using harmonic averaging (more accurate)
+            gamma_owner = gamma_cell[owner_cell_idx]
+            gamma_neighbor = gamma_cell[neighbor_cell_idx]
+            # Use harmonic mean for face interpolation (standard for diffusivity-like quantities)
+            gamma_f = 2.0 / (1.0/gamma_owner + 1.0/gamma_neighbor)
+            
+            # Calculate pressure gradient across face
+            p_owner = p_field.data[owner_cell_idx]
+            p_neighbor = p_field.data[neighbor_cell_idx]
+            
+            # Face distance vector
+            d_vec = mesh.cells[neighbor_cell_idx].center - mesh.cells[owner_cell_idx].center
+            delta = norm(d_vec)  # Distance between cell centers
+            
+            # Face pressure gradient (following standard CFD approach)
+            face_grad = face.area * (p_neighbor - p_owner) / delta
+            
+            # Apply Rhie-Chow correction: subtract pressure gradient contribution
+            # Standard CFD approach: mdotf[fID] -= face_grad*rDf[fID]
+            face_flux_data[face_idx] -= face_grad * gamma_f
+        end
     end
 end
 

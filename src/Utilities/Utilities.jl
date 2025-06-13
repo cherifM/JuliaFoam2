@@ -51,12 +51,13 @@ include("ConsistentMeshFixed.jl")
 include("BlockMesh.jl")
 include("ConservativeMesh.jl")
 include("MeshValidation.jl")
-include("Diagnostics/CFDDoctor.jl")
+# Note: Diagnostics has import issues, temporarily disabled
+# include("Diagnostics/Diagnostics.jl")
 using .ConsistentMeshFixed
 using .BlockMesh
 using .ConservativeMesh
 using .MeshValidation
-using .CFDDoctor
+# using .Diagnostics
 
 # Re-export ConsistentMeshFixed as ConsistentMesh for compatibility
 const ConsistentMesh = ConsistentMeshFixed
