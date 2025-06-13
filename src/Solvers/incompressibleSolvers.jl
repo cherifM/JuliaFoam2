@@ -334,8 +334,23 @@ function compute_face_volumetric_fluxes!(
     end
 
     # 1. Interpolate cell-centered velocity to face centers
-    # fvc.interpolate_vector_to_faces returns a Vector of SVectors, one for each face.
-    U_f_vectors = fvc.interpolate_vector_to_faces(U_cell_field, interpolation_scheme)
+    # Simple linear interpolation for internal faces, boundary conditions for boundary faces
+    U_f_vectors = Vector{SVector{3, Float64}}(undef, num_faces)
+    
+    for face_idx in 1:num_faces
+        face = mesh.faces[face_idx]
+        
+        if face.boundary
+            # For boundary faces, use the velocity at the owner cell
+            U_f_vectors[face_idx] = U_cell_field.data[face.owner]
+        else
+            # For internal faces, use linear interpolation between owner and neighbor
+            owner_vel = U_cell_field.data[face.owner]
+            neighbor_vel = U_cell_field.data[face.neighbor]
+            # Simple average interpolation (can be improved with distance weighting)
+            U_f_vectors[face_idx] = 0.5 * (owner_vel + neighbor_vel)
+        end
+    end
 
     if length(U_f_vectors) != num_faces
         error("Interpolated face velocities vector length ($(length(U_f_vectors))) does not match number of faces ($(num_faces)).")
@@ -438,6 +453,7 @@ function solve_simple!(
     # Initialize residual monitors
     initial_residual = -1.0  # Will be set on first iteration
     current_residual = 1.0   # Start with high residual
+    converged = false        # Track convergence status
     
     # Begin SIMPLE iterations
     for iter in 1:simple_settings.max_iterations
@@ -637,8 +653,8 @@ function solve_simple!(
         end
         
         # Calculate the RHS: divergence of Rhie-Chow corrected flux field
-        phi_star_rhiechow_field = ScalarField(:phi_star_rhiechow, mesh, phi_star_rhiechow, Dict())
-        div_phi_star = fvc.div(phi_star_rhiechow_field)
+        phi_star_rhiechow_field = ScalarField(:phi_star_rhiechow, mesh, phi_star_rhiechow, Dict{String, AbstractBoundaryCondition}())
+        div_phi_star = fvc.div_face_flux(phi_star_rhiechow_field)
         
         # RHS of pressure correction equation is negative divergence
         # Because we want p' such that div(U_new) = 0
@@ -756,8 +772,8 @@ function solve_simple!(
         if normalized_residual < simple_settings.tolerance
             @info "SIMPLE algorithm converged after $iter iterations."
             
-            # Update settings to indicate convergence
-            simple_settings.converged = true
+            # Mark convergence
+            converged = true
             
             # Final calculation of face fluxes
             compute_face_volumetric_fluxes!(phi_face_flux.data, U_field, mesh)
@@ -776,7 +792,7 @@ function solve_simple!(
     # Return results in a structured format
     result = Dict(
         "iterations" => length(continuity_residuals),
-        "converged" => simple_settings.converged,
+        "converged" => converged,
         "residuals" => Dict(
             "continuity" => continuity_residuals,
             "momentum_x" => momentum_x_residuals,

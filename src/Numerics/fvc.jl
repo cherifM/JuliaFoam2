@@ -571,7 +571,7 @@ function interpolate_vector_to_faces(vector_field::VectorField{SVector{N, TF}, N
     end
 
     for f_idx in 1:num_faces
-        face_vectors[f_idx] = SVector{N, TF}(component_face_values[k_comp][f_idx] for k_comp in 1:N)
+        face_vectors[f_idx] = SVector{N, TF}(component_face_values[comp_idx][f_idx] for comp_idx in 1:N)
     end
 
     return face_vectors
