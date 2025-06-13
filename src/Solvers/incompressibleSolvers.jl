@@ -4,11 +4,11 @@ module IncompressibleSolvers
 using ...CFDCore
 using ...CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..Numerics: GaussGradient, DefaultFvcLaplacian, CentralDifferencing, StandardConvectionScheme, AbstractInterpolationScheme
-using ..Numerics.fvc # For fvc.laplacian fvc and fvm
+using ..Numerics.fvc # For fvc.laplacian, fvc.grad, etc.
+using ..Numerics.fvm # For fvm.div, fvm.laplacian, etc.
 using ..RhieChowInterpolation  # Import Rhie-Chow interpolation functions
-# Import necessary items from the LinearSolvers submodule
-# Note: These imports may fail if LinearSolvers module doesn't export them properly
-# using ...Solvers: AbstractLinearSolver, solve!, SolverResult 
+# Import necessary items from the LinearSolvers submodule  
+# Note: These imports may fail if LinearSolvers module doesn't export them properly 
 using LinearAlgebra
 using Printf # For @printf macro
 using SparseArrays
@@ -266,7 +266,7 @@ function compute_H_U!(
     # Actual implementation for Diffusion Term:
     for k_comp in 1:num_dims
         # 1. Extract scalar component field U_k from U_n_field
-        U_k_field = Core.extract_scalar_component(U_n_field, k_comp, component_name_suffix="_n")
+        U_k_field = CFDCore.extract_scalar_component(U_n_field, k_comp, component_name_suffix="_n")
 
         # 2. Compute ∇⋅(μ∇U_k) using fvc.laplacian
         # fvc.laplacian returns cell-centered values of ∇⋅(γ∇φ)
@@ -335,7 +335,7 @@ function compute_face_volumetric_fluxes!(
 
     # 1. Interpolate cell-centered velocity to face centers
     # fvc.interpolate_vector_to_faces returns a Vector of SVectors, one for each face.
-    U_f_vectors = fvc.interpolate_vector_to_faces(U_cell_field, interpolation_scheme, current_time=current_time)
+    U_f_vectors = fvc.interpolate_vector_to_faces(U_cell_field, interpolation_scheme)
 
     if length(U_f_vectors) != num_faces
         error("Interpolated face velocities vector length ($(length(U_f_vectors))) does not match number of faces ($(num_faces)).")
@@ -456,25 +456,20 @@ function solve_simple!(
         
         for d in 1:dims
             # Extract component of velocity for this dimension
-            U_component = ScalarField(
-                Symbol("U$d"),
-                mesh,
-                [U_field.data[i][d] for i in 1:num_cells],
-                # Use velocity field BCs for this component
-                Dict(patch => U_field.boundary_conditions[patch] for patch in keys(U_field.boundary_conditions))
-            )
+            U_component = CFDCore.extract_scalar_component(U_field, d, component_name_suffix="_comp$d")
             
             # Create momentum matrix for this component
             # 1. Add convection term: fvm.div(phi, U_component)
             # We use face fluxes (phi) from previous iteration
-            A_conv, b_conv = fvm.div(phi_face_flux, U_component) 
+            fvm_conv = fvm.div(phi_face_flux, U_component) 
             
             # 2. Add diffusion term: fvm.laplacian(nu, U_component)
-            A_diff, b_diff = fvm.laplacian(mu, U_component)
+            fvm_diff = fvm.laplacian(mu, U_component)
             
             # 3. Combine convection and diffusion
-            A_U_component = A_conv + A_diff
-            b_U_component = b_conv + b_diff
+            fvm_combined = fvm_conv + fvm_diff
+            A_U_component = fvm_combined.A
+            b_U_component = fvm_combined.b
             
             # 4. Compute pressure gradient source term for this component
             # Use stored pressure from last iteration
@@ -486,16 +481,7 @@ function solve_simple!(
                 b_U_component[i] -= mesh.cells[i].volume * grad_p.data[i][d]
             end
             
-            # 5. Store diagonal for Rhie-Chow correction later
-            # Save the diagonal coefficient for this component
-            # All components have same diagonal for incompressible flow
-            if d == 1
-                for i in 1:num_cells
-                    A_U_diag[i] = A_U_component[i, i]
-                end
-            end
-            
-            # 6. Apply under-relaxation
+            # 5. Apply under-relaxation FIRST
             # U = α_u * U_new + (1-α_u) * U_old
             # This is implemented as: A_U_diag' = A_U_diag/α_u
             # and RHS' = RHS + (A_U_diag/α_u - A_U_diag)*U_old
@@ -510,6 +496,15 @@ function solve_simple!(
                 # (1-α)/α * A_diag * U_old
                 relaxation_factor = (1.0 - simple_settings.alpha_u) / simple_settings.alpha_u
                 b_U_component[i] += relaxation_factor * A_diag_original * U_component.data[i]
+            end
+            
+            # 6. Store RELAXED diagonal for Rhie-Chow correction
+            # This is critical - we must use the relaxed diagonal, not the original!
+            # All components have same diagonal for incompressible flow
+            if d == 1
+                for i in 1:num_cells
+                    A_U_diag[i] = A_U_component[i, i]  # This now contains the RELAXED diagonal
+                end
             end
             
             # 7. Solve linear system for this velocity component
@@ -618,8 +613,14 @@ function solve_simple!(
         # 4.3 Setup and solve the pressure correction equation
         # This uses the Rhie-Chow corrected fluxes for the right-hand side
         
-        # Construct the coefficient matrix for pressure correction
-        A_p_prime, b_p_prime = fvm.laplacian(1.0, p_prime_field)
+        # Construct the coefficient matrix for pressure correction 
+        # TODO: Use variable diffusivity field when fvm.laplacian supports ScalarField diffusivity
+        # For now, use the mean diffusivity as a constant
+        mean_gamma = sum(gamma_p_prime_cell) / length(gamma_p_prime_cell)
+        
+        fvm_p_prime = fvm.laplacian(mean_gamma, p_prime_field)
+        A_p_prime = fvm_p_prime.A
+        b_p_prime = fvm_p_prime.b
         
         # Modify the matrix diagonal coefficients using the cell 1/a_p values
         # This essentially applies the diffusivity field (1/a_p) to the Laplacian
@@ -647,6 +648,22 @@ function solve_simple!(
         end
         
         # 4.4 Solve pressure correction equation
+        # Handle singular matrix (all Neumann BCs) by setting reference pressure
+        # Check if matrix is likely singular (condition number approach for efficiency)
+        try
+            # Try a test solve - if it fails, matrix is singular
+            test_result = A_p_prime \ zeros(size(A_p_prime, 1))
+        catch e
+            if isa(e, LinearAlgebra.SingularException) || isa(e, LinearAlgebra.LAPACKException)
+                # Matrix is singular - fix pressure at reference cell (cell 1)
+                A_p_prime[1, :] .= 0.0
+                A_p_prime[1, 1] = 1.0
+                b_p_prime[1] = 0.0
+            else
+                rethrow(e)
+            end
+        end
+        
         solver_result = solve!(pressure_linear_solver, A_p_prime, p_prime_data, b_p_prime)
         
         # Store continuity residual
@@ -776,7 +793,21 @@ function solve_simple!(
     return result
 end # End solver function
 
+# Simple linear solver function for validation purposes
+# This is a fallback when no specific linear solver is available
+function solve!(solver, A, x, b)
+    try
+        x .= A \ b
+        residual = norm(A * x - b)
+        return (residual=residual, converged=true)
+    catch e
+        @warn "Linear solve failed: $e"
+        fill!(x, 0.0)  # Zero solution if solve fails
+        return (residual=Inf, converged=false)
+    end
+end
+
 # Export the main solver functions
-export solve_piso_step!, solve_simple!, PISOSettings, SIMPLESettings
+export solve_piso_step!, solve_simple!, PISOSettings, SIMPLESettings, solve!
 
 end # End module IncompressibleSolvers

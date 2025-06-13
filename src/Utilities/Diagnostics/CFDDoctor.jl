@@ -11,6 +11,7 @@ using Printf
 using Statistics
 using LinearAlgebra
 using ...CFDCore
+using ...Numerics
 include("MeshDoctor.jl")
 include("FVCDoctor.jl") 
 include("FVMDoctor.jl")

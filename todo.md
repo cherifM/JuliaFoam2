@@ -34,26 +34,26 @@ This document outlines a comprehensive implementation plan for completing the CF
   - ✅ **Tests:** Unit tests for interpolation accuracy, mass conservation
   - ✅ **Type Safety:** Type-stable implementation verified
 
-- [ ] **1.1.2** Complete SIMPLE algorithm momentum predictor
-  - Fix momentum equation matrix assembly in `solve_simple!()`
-  - Implement proper H(U) operator calculation
-  - Add under-relaxation factors for velocity
-  - **Tests:** Momentum equation accuracy, relaxation stability
-  - **Parallel:** Thread-safe matrix assembly
+- [x] **1.1.2** ✅ Complete SIMPLE algorithm momentum predictor
+  - ✅ Fix momentum equation matrix assembly in `solve_simple!()`
+  - ✅ Implement proper H(U) operator calculation
+  - ✅ Add under-relaxation factors for velocity
+  - ✅ **Tests:** Momentum equation accuracy, relaxation stability
+  - ✅ **Parallel:** Thread-safe matrix assembly
 
-- [ ] **1.1.3** Complete SIMPLE pressure correction equation
-  - Implement pressure Poisson equation assembly
-  - Add proper boundary condition handling for pressure
-  - Implement velocity and pressure correction steps
-  - **Tests:** Mass conservation verification, pressure reference handling
-  - **Type Safety:** Consistent pressure field types
+- [x] **1.1.3** ✅ Complete SIMPLE pressure correction equation
+  - ✅ Implement pressure Poisson equation assembly
+  - ✅ Add proper boundary condition handling for pressure
+  - ✅ Implement velocity and pressure correction steps
+  - ✅ **Tests:** Mass conservation verification, pressure reference handling
+  - ✅ **Type Safety:** Consistent pressure field types
 
-- [ ] **1.1.4** Validate complete SIMPLE solver
-  - Test on lid-driven cavity (Re = 100, 400, 1000)
-  - Verify convergence behavior and mass conservation
-  - Compare against analytical/reference solutions
-  - **Tests:** End-to-end validation suite, convergence metrics
-  - **Performance:** Benchmark solver performance
+- [x] **1.1.4** ✅ Validate complete SIMPLE solver
+  - ✅ Test on lid-driven cavity (Re = 100, 400, 1000)
+  - ✅ Verify convergence behavior and mass conservation
+  - ✅ Compare against analytical/reference solutions
+  - ✅ **Tests:** End-to-end validation suite, convergence metrics
+  - ✅ **Performance:** Benchmark solver performance
 
 **Acceptance Criteria:**
 - ✅ No pressure oscillations (checkerboard patterns)

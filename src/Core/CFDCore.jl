@@ -229,10 +229,27 @@ function extract_scalar_component(vf::VectorField{TF, N, M}, component_idx::Int;
     # Transform boundary conditions
     scalar_bcs = Dict{String, AbstractBoundaryCondition}()
     for (patch_name, vector_bc) in vf.boundary_conditions
-        if vector_bc isa DirichletBC{<:SVector}
-            scalar_bcs[patch_name] = DirichletBC(vector_bc.value[component_idx])
-        elseif vector_bc isa DirichletBC # For scalar Dirichlet (e.g. p field treated as VectorField with 1 component)
-            scalar_bcs[patch_name] = DirichletBC(vector_bc.value) # Assume it's already scalar
+        if vector_bc isa DirichletBC
+            # Handle function-based boundary conditions
+            if vector_bc.value isa Function
+                # Create a scalar BC that extracts the component from the vector function
+                scalar_function = (x, y, z, t) -> begin
+                    vector_value = vector_bc.value(x, y, z, t)
+                    if vector_value isa SVector
+                        return vector_value[component_idx]
+                    else
+                        return vector_value  # Assume it's already scalar
+                    end
+                end
+                scalar_bcs[patch_name] = DirichletBC(scalar_function)
+            else
+                # Handle constant value boundary conditions
+                if vector_bc.value isa SVector
+                    scalar_bcs[patch_name] = DirichletBC(vector_bc.value[component_idx])
+                else
+                    scalar_bcs[patch_name] = DirichletBC(vector_bc.value) # Assume it's already scalar
+                end
+            end
         elseif vector_bc isa NeumannBC
             # Assuming Neumann BC (zeroGradient or specified gradient) applies to scalar component
             scalar_bcs[patch_name] = NeumannBC(vector_bc.gradient) 
