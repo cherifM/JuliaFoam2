@@ -9,6 +9,24 @@ export calculate_forces, ConvergenceMonitor, check_convergence, timed_section
 export read_openfoam_mesh, read_openfoam_points, read_openfoam_faces, read_openfoam_owner
 export create_unit_cube_mesh, create_periodic_mesh_2d # BlockMesh functions
 
+# Unstructured mesh I/O
+export read_gmsh, write_vtk, read_vtk, import_mesh, export_mesh
+
+# Unstructured numerical schemes
+export LeastSquaresGradient, NonOrthogonalCorrection
+export calculate_gradient, calculate_divergence, calculate_laplacian
+export interpolate_face_values, distance_weighted_interpolation
+export mesh_quality_metrics, calculate_skewness, calculate_aspect_ratio
+export conservative_gradient, green_gauss_gradient
+export corrected_gradient, limiter_gradient
+
+# Unstructured validation and accuracy testing
+export AnalyticalTest, ManufacturedSolution, ConvergenceStudy
+export validate_gradient_accuracy, validate_interpolation_accuracy
+export run_mms_test, calculate_error_norms, estimate_convergence_rate
+export create_analytical_fields, validate_numerical_schemes
+export accuracy_report, robustness_test, integration_workflow_test
+
 # Utilities Unicode symbols for enhanced notation
 export ℳ, 𝒱, ℱ  # Mesh, Volume, and Force operators
 export ∫, ∮, Σ  # Integration symbols
@@ -51,10 +69,16 @@ include("ConsistentMeshFixed.jl")
 include("BlockMesh.jl")
 include("ConservativeMesh.jl")
 include("MeshValidation.jl")
+include("UnstructuredMeshIO.jl")
+include("UnstructuredNumerics.jl")
+include("UnstructuredValidation.jl")
 # Note: Diagnostics has import issues, temporarily disabled
 # include("Diagnostics/Diagnostics.jl")
 using .ConsistentMeshFixed
 using .BlockMesh
+using .UnstructuredMeshIO
+using .UnstructuredNumerics
+using .UnstructuredValidation
 using .ConservativeMesh
 using .MeshValidation
 # using .Diagnostics

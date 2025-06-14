@@ -18,6 +18,12 @@ using CFD.Visualization
 using CFD.BlockMesh
 using CFD.MeshValidation
 
+# Add unstructured mesh support
+push!(LOAD_PATH, joinpath(@__DIR__, "../src/Utilities"))
+using UnstructuredMeshIO
+using UnstructuredNumerics
+using UnstructuredValidation
+
 const CLI_VERSION = "1.0.0"
 
 function parse_commandline()
@@ -227,8 +233,24 @@ function handle_mesh(args)
         "--geometry", "-g"
             help = "Geometry file"
             arg_type = String
+        "--input", "-i"
+            help = "Input mesh file (for conversion/import)"
+            arg_type = String
+        "--output", "-o"
+            help = "Output mesh file"
+            arg_type = String
+        "--format"
+            help = "Output format (vtk, gmsh, openfoam)"
+            arg_type = String
+            default = "vtk"
         "--quality"
             help = "Check mesh quality"
+            action = :store_true
+        "--convert"
+            help = "Convert mesh format"
+            action = :store_true
+        "--validate"
+            help = "Validate mesh for CFD use"
             action = :store_true
     end
     
@@ -632,52 +654,433 @@ function create_basic_case(case_dir, args)
 end
 
 function handle_mesh_generation(args)
-    println("🔺 Mesh Generation")
+    println("🔺 Mesh Operations")
     println("   Type: $(args["type"])")
     println("   Case: $(args["case"])")
-    println("   Size: $(args["size"])")
     
     case_dir = args["case"]
     mesh_type = args["type"]
-    size_spec = args["size"]
     
     try
+        # Handle mesh conversion/import
+        if args["convert"] && haskey(args, "input") && args["input"] !== nothing
+            handle_mesh_conversion(args)
+            return
+        end
+        
+        # Handle mesh import
+        if haskey(args, "input") && args["input"] !== nothing
+            handle_mesh_import(args)
+            return
+        end
+        
+        # Handle mesh generation
         if mesh_type == "structured"
-            # Use BlockMesh for structured mesh generation
-            println("   Using BlockMesh for structured mesh generation")
-            
-            # Parse size specification (e.g., "50x50" or "50x50x50")
-            dimensions = parse_size_spec(size_spec)
-            
-            # Generate blockMeshDict
-            if length(dimensions) == 2
-                generate_2d_blockmesh(case_dir, dimensions...)
-            elseif length(dimensions) == 3
-                generate_3d_blockmesh(case_dir, dimensions...)
-            else
-                error("Invalid size specification: $size_spec")
-            end
-            
-            # Run blockMesh
-            println("   Running blockMesh...")
-            # This would call: BlockMesh.generate_mesh(case_dir)
-            
+            handle_structured_mesh_generation(args)
         elseif mesh_type == "unstructured"
-            println("   Unstructured mesh generation not yet implemented")
-            println("   Consider using external tools like Gmsh")
+            handle_unstructured_mesh_generation(args)
+        else
+            error("Unknown mesh type: $mesh_type")
         end
         
+        # Post-processing steps
         if args["quality"]
-            println("   Checking mesh quality...")
-            # Use MeshValidation module
-            # quality_report = MeshValidation.check_mesh_quality(case_dir)
-            println("   ✅ Mesh quality check completed")
+            handle_mesh_quality_check(args)
         end
         
-        println("✅ Mesh generated successfully")
+        if args["validate"]
+            handle_mesh_validation(args)
+        end
+        
+        println("✅ Mesh operations completed successfully")
         
     catch e
-        println("❌ Mesh generation failed: $e")
+        println("❌ Mesh operation failed: $e")
+        println("Stack trace:")
+        showerror(stdout, e, catch_backtrace())
+    end
+end
+
+function handle_structured_mesh_generation(args)
+    println("   Using BlockMesh for structured mesh generation")
+    
+    size_spec = get(args, "size", "20x20")
+    case_dir = args["case"]
+    
+    # Parse size specification (e.g., "50x50" or "50x50x50")
+    dimensions = parse_size_spec(size_spec)
+    
+    # Generate blockMeshDict
+    if length(dimensions) == 2
+        generate_2d_blockmesh(case_dir, dimensions...)
+    elseif length(dimensions) == 3
+        generate_3d_blockmesh(case_dir, dimensions...)
+    else
+        error("Invalid size specification: $size_spec")
+    end
+    
+    # Run blockMesh
+    println("   Running blockMesh...")
+    # This would call: BlockMesh.generate_mesh(case_dir)
+end
+
+function handle_unstructured_mesh_generation(args)
+    println("   Unstructured mesh generation using built-in tools")
+    
+    case_dir = args["case"]
+    
+    if haskey(args, "geometry") && args["geometry"] !== nothing
+        geometry_file = args["geometry"]
+        println("   Geometry file: $geometry_file")
+        
+        # Generate mesh from geometry
+        if endswith(geometry_file, ".geo")
+            println("   Detected Gmsh geometry file")
+            generate_gmsh_mesh(geometry_file, case_dir, args)
+        else
+            println("   ⚠️  Geometry file format not recognized")
+            println("   Supported formats: .geo (Gmsh)")
+        end
+    else
+        # Generate simple test mesh
+        println("   Generating simple unstructured test mesh")
+        generate_simple_unstructured_mesh(case_dir, args)
+    end
+end
+
+function handle_mesh_import(args)
+    input_file = args["input"]
+    case_dir = args["case"]
+    output_format = get(args, "format", "vtk")
+    
+    println("   Importing mesh: $input_file")
+    println("   Output format: $output_format")
+    
+    try
+        # Detect input format and read mesh
+        if endswith(input_file, ".msh")
+            println("   Detected Gmsh format")
+            mesh = UnstructuredMeshIO.read_gmsh(input_file)
+        elseif endswith(input_file, ".vtu") || endswith(input_file, ".vtk")
+            println("   ⚠️  VTK import not yet implemented")
+            println("   Consider converting to Gmsh format first")
+            return
+        else
+            println("   ⚠️  Unknown mesh format: $input_file")
+            println("   Supported formats: .msh (Gmsh)")
+            return
+        end
+        
+        println("   ✅ Mesh loaded: $(length(mesh.cells)) cells, $(length(mesh.faces)) faces")
+        
+        # Export to requested format
+        output_file = generate_output_filename(case_dir, input_file, output_format)
+        
+        if output_format == "vtk"
+            UnstructuredMeshIO.write_vtk(mesh, output_file)
+            println("   ✅ Exported to VTK: $output_file")
+        elseif output_format == "gmsh"
+            println("   ⚠️  Gmsh export not yet implemented")
+        elseif output_format == "openfoam"
+            println("   ⚠️  OpenFOAM export not yet implemented")
+        else
+            println("   ⚠️  Unknown output format: $output_format")
+        end
+        
+    catch e
+        println("   ❌ Mesh import failed: $e")
+    end
+end
+
+function handle_mesh_conversion(args)
+    input_file = args["input"]
+    output_format = get(args, "format", "vtk")
+    
+    println("   Converting mesh format")
+    println("   Input: $input_file")
+    println("   Output format: $output_format")
+    
+    # Use the import functionality but focus on conversion
+    handle_mesh_import(args)
+end
+
+function handle_mesh_quality_check(args)
+    println("   🔍 Checking mesh quality...")
+    
+    case_dir = args["case"]
+    
+    # Look for mesh files in the case directory
+    mesh_files = find_mesh_files(case_dir)
+    
+    if isempty(mesh_files)
+        println("   ⚠️  No mesh files found in case directory")
+        return
+    end
+    
+    for mesh_file in mesh_files
+        try
+            println("   Analyzing: $mesh_file")
+            
+            if endswith(mesh_file, ".msh")
+                mesh = UnstructuredMeshIO.read_gmsh(mesh_file)
+                quality = assess_mesh_quality(mesh)
+                
+                println("   📊 Mesh Quality Report:")
+                println("      Cells: $(length(mesh.cells))")
+                println("      Faces: $(length(mesh.faces))")
+                println("      Nodes: $(length(mesh.nodes))")
+                println("      Max aspect ratio: $(round(quality.max_aspect_ratio, digits=2))")
+                println("      Max skewness: $(round(quality.max_skewness, digits=3))")
+                println("      Overall grade: $(quality.overall_grade)")
+                
+                if quality.overall_grade == :excellent
+                    println("      ✅ EXCELLENT mesh quality")
+                elseif quality.overall_grade == :good
+                    println("      ✅ GOOD mesh quality")
+                elseif quality.overall_grade == :challenging
+                    println("      ⚠️  CHALLENGING mesh - may need optimization")
+                else
+                    println("      ❌ POOR mesh quality - optimization required")
+                end
+            else
+                println("   ⚠️  Quality check not implemented for this format")
+            end
+            
+        catch e
+            println("   ❌ Quality check failed for $mesh_file: $e")
+        end
+    end
+end
+
+function handle_mesh_validation(args)
+    println("   🔬 Validating mesh for CFD use...")
+    
+    case_dir = args["case"]
+    mesh_files = find_mesh_files(case_dir)
+    
+    if isempty(mesh_files)
+        println("   ⚠️  No mesh files found for validation")
+        return
+    end
+    
+    for mesh_file in mesh_files
+        try
+            if endswith(mesh_file, ".msh")
+                mesh = UnstructuredMeshIO.read_gmsh(mesh_file)
+                
+                # Run validation tests
+                println("   Running CFD validation tests...")
+                
+                # Test 1: Gradient accuracy
+                println("   • Testing gradient reconstruction...")
+                validation_result = UnstructuredValidation.test_gradient_accuracy(mesh)
+                
+                if validation_result.passed
+                    println("     ✅ Gradient test passed (error: $(round(validation_result.error, digits=6)))")
+                else
+                    println("     ❌ Gradient test failed (error: $(round(validation_result.error, digits=6)))")
+                end
+                
+                # Test 2: Mesh connectivity
+                println("   • Testing mesh connectivity...")
+                connectivity_ok = test_mesh_connectivity(mesh)
+                
+                if connectivity_ok
+                    println("     ✅ Mesh connectivity is valid")
+                else
+                    println("     ❌ Mesh connectivity issues found")
+                end
+                
+                # Test 3: Boundary conditions
+                println("   • Testing boundary setup...")
+                bc_ok = test_boundary_setup(mesh)
+                
+                if bc_ok
+                    println("     ✅ Boundary setup is valid")
+                else
+                    println("     ❌ Boundary setup issues found")
+                end
+                
+            else
+                println("   ⚠️  CFD validation not implemented for this format")
+            end
+            
+        catch e
+            println("   ❌ Validation failed for $mesh_file: $e")
+        end
+    end
+end
+
+function generate_simple_unstructured_mesh(case_dir::String, args)
+    println("   Generating simple triangular mesh...")
+    
+    # Create a simple 2D triangular mesh for testing
+    simple_msh_content = """
+\$MeshFormat
+2.2 0 8
+\$EndMeshFormat
+\$Nodes
+9
+1 0.0 0.0 0.0
+2 0.5 0.0 0.0
+3 1.0 0.0 0.0
+4 0.0 0.5 0.0
+5 0.5 0.5 0.0
+6 1.0 0.5 0.0
+7 0.0 1.0 0.0
+8 0.5 1.0 0.0
+9 1.0 1.0 0.0
+\$EndNodes
+\$Elements
+16
+1 1 2 1 1 1 2
+2 1 2 1 1 2 3
+3 1 2 1 1 3 6
+4 1 2 1 1 6 9
+5 1 2 1 1 9 8
+6 1 2 1 1 8 7
+7 1 2 1 1 7 4
+8 1 2 1 1 4 1
+9 2 2 0 1 1 2 5
+10 2 2 0 1 2 3 5
+11 2 2 0 1 3 6 5
+12 2 2 0 1 1 5 4
+13 2 2 0 1 5 6 8
+14 2 2 0 1 6 9 8
+15 2 2 0 1 5 8 7
+16 2 2 0 1 5 7 4
+\$EndElements
+"""
+    
+    mesh_file = joinpath(case_dir, "constant", "polyMesh", "mesh.msh")
+    mkpath(dirname(mesh_file))
+    
+    open(mesh_file, "w") do f
+        write(f, simple_msh_content)
+    end
+    
+    println("   ✅ Simple mesh written to: $mesh_file")
+    
+    # Also create VTK version for visualization
+    try
+        mesh = UnstructuredMeshIO.read_gmsh(mesh_file)
+        vtk_file = joinpath(case_dir, "constant", "polyMesh", "mesh.vtu")
+        UnstructuredMeshIO.write_vtk(mesh, vtk_file)
+        println("   ✅ VTK version written to: $vtk_file")
+    catch e
+        println("   ⚠️  Could not create VTK version: $e")
+    end
+end
+
+function generate_gmsh_mesh(geometry_file::String, case_dir::String, args)
+    println("   ⚠️  Gmsh mesh generation not yet implemented")
+    println("   Please use external Gmsh to generate mesh from: $geometry_file")
+    println("   Example: gmsh -2 $geometry_file -o mesh.msh")
+end
+
+function generate_output_filename(case_dir::String, input_file::String, format::String)
+    base_name = splitext(basename(input_file))[1]
+    
+    extensions = Dict(
+        "vtk" => ".vtu",
+        "gmsh" => ".msh", 
+        "openfoam" => ".foam"
+    )
+    
+    extension = get(extensions, format, ".out")
+    return joinpath(case_dir, "constant", "polyMesh", base_name * extension)
+end
+
+function find_mesh_files(case_dir::String)
+    mesh_files = String[]
+    
+    # Look in standard locations
+    search_dirs = [
+        joinpath(case_dir, "constant", "polyMesh"),
+        joinpath(case_dir, "constant"),
+        case_dir
+    ]
+    
+    for search_dir in search_dirs
+        if isdir(search_dir)
+            for file in readdir(search_dir)
+                if endswith(file, ".msh") || endswith(file, ".vtu") || endswith(file, ".vtk")
+                    push!(mesh_files, joinpath(search_dir, file))
+                end
+            end
+        end
+    end
+    
+    return mesh_files
+end
+
+# Mesh quality assessment function (using the robust gradient code)
+function assess_mesh_quality(mesh)
+    try
+        max_aspect_ratio = 1.0
+        max_skewness = 0.0
+        
+        for cell in mesh.cells
+            if length(cell.nodes) >= 3
+                # Calculate aspect ratio (simplified)
+                nodes = [mesh.nodes[idx].coords for idx in cell.nodes]
+                edges = [norm(nodes[i+1] - nodes[i]) for i in 1:(length(nodes)-1)]
+                push!(edges, norm(nodes[1] - nodes[end]))
+                
+                aspect_ratio = maximum(edges) / minimum(edges)
+                max_aspect_ratio = max(max_aspect_ratio, aspect_ratio)
+                
+                # Estimate skewness
+                if length(nodes) == 3  # Triangle
+                    v1 = nodes[2] - nodes[1]
+                    v2 = nodes[3] - nodes[1]
+                    angle = acos(clamp(dot(v1, v2) / (norm(v1) * norm(v2)), -1, 1))
+                    skewness = abs(angle - π/3) / (π/3)
+                    max_skewness = max(max_skewness, skewness)
+                end
+            end
+        end
+        
+        # Determine overall grade
+        grade = if max_aspect_ratio < 5.0 && max_skewness < 0.3
+            :excellent
+        elseif max_aspect_ratio < 10.0 && max_skewness < 0.6
+            :good
+        elseif max_aspect_ratio < 20.0 && max_skewness < 0.8
+            :challenging
+        else
+            :poor
+        end
+        
+        return (max_aspect_ratio=max_aspect_ratio, max_skewness=max_skewness, overall_grade=grade)
+        
+    catch e
+        println("   ⚠️  Mesh quality assessment failed: $e")
+        return (max_aspect_ratio=1.0, max_skewness=0.0, overall_grade=:unknown)
+    end
+end
+
+function test_mesh_connectivity(mesh)
+    # Check if all cells have proper face connectivity
+    try
+        for cell in mesh.cells
+            if isempty(cell.faces)
+                return false
+            end
+        end
+        return true
+    catch
+        return false
+    end
+end
+
+function test_boundary_setup(mesh)
+    # Check if boundary faces are properly defined
+    try
+        boundary_faces = count(face.boundary for face in mesh.faces)
+        return boundary_faces > 0
+    catch
+        return false
     end
 end
 

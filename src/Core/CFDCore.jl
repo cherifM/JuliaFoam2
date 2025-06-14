@@ -200,6 +200,12 @@ function VectorField(name::Union{String,Symbol}, mesh::M; init_value::Float64=0.
     return Field(Symbol(name), mesh, data, Dict{String,AbstractBoundaryCondition}())
 end
 
+# Specialized constructor for vector fields
+function Field(name::Symbol, mesh::M, data::AbstractArray{SVector{N,T}}, 
+               bc::Dict{String,<:AbstractBoundaryCondition}) where {T,N,M<:AbstractMesh{T,N}}
+    return Field{SVector{N,T},N,M}(name, mesh, data, bc, nothing, nothing)
+end
+
 # Helper function to extract a scalar component field from a vector field
 """
     extract_scalar_component(vf::VectorField, component_idx::Int; component_name_suffix::String="")
