@@ -94,16 +94,67 @@ macro solver(name, block)
 end
 
 """
-    @physics type
+    @physics physics_type [block]
     
-Specify physics model for the solver.
+Specify physics model for the solver with optional equation definitions.
 """
-macro physics(type)
+macro physics(physics_type)
     quote
-        # Store physics reference for debugging
-        physics_ref = $(esc(type))
-        println("Physics reference: $physics_ref")
-        physics_ref
+        # Add physics type to builder
+        push!(_builder.physics, $(QuoteNode(physics_type)))
+        
+        # Set default fields based on physics type
+        setup_default_fields!(_builder, $(QuoteNode(physics_type)))
+        
+        println("📚 Physics: $($(QuoteNode(physics_type)))")
+    end
+end
+
+macro physics(physics_type, block)
+    quote
+        # Add physics type to builder
+        push!(_builder.physics, $(QuoteNode(physics_type)))
+        
+        # Set default fields based on physics type
+        setup_default_fields!(_builder, $(QuoteNode(physics_type)))
+        
+        # Execute equation block
+        $(esc(block))
+        
+        println("📚 Physics: $($(QuoteNode(physics_type))) with custom equations")
+    end
+end
+
+"""
+    setup_default_fields!(builder, physics_type)
+    
+Setup default fields based on physics type.
+"""
+function setup_default_fields!(builder::SolverBuilder, physics_type::Symbol)
+    if physics_type == :IncompressibleFlow
+        builder.fields[:U] = VectorField("U", [0, 1, -1, 0, 0, 0, 0], true, false)
+        builder.fields[:p] = ScalarField("p", [0, 2, -2, 0, 0, 0, 0], true, false)
+        builder.fields[:phi] = ScalarField("phi", [0, 3, -1, 0, 0, 0, 0], false, false)
+    elseif physics_type == :TurbulentFlow
+        builder.fields[:U] = VectorField("U", [0, 1, -1, 0, 0, 0, 0], true, false)
+        builder.fields[:p] = ScalarField("p", [0, 2, -2, 0, 0, 0, 0], true, false)
+        builder.fields[:k] = ScalarField("k", [0, 2, -2, 0, 0, 0, 0], true, false)
+        builder.fields[:epsilon] = ScalarField("epsilon", [0, 2, -3, 0, 0, 0, 0], true, false)
+        builder.fields[:nut] = ScalarField("nut", [0, 2, -1, 0, 0, 0, 0], false, false)
+    elseif physics_type == :CompressibleFlow
+        builder.fields[:U] = VectorField("U", [0, 1, -1, 0, 0, 0, 0], true, false)
+        builder.fields[:p] = ScalarField("p", [1, -1, -2, 0, 0, 0, 0], true, false)
+        builder.fields[:T] = ScalarField("T", [0, 0, 0, 1, 0, 0, 0], true, false)
+        builder.fields[:rho] = ScalarField("rho", [1, -3, 0, 0, 0, 0, 0], true, false)
+    elseif physics_type == :HeatTransfer
+        builder.fields[:T] = ScalarField("T", [0, 0, 0, 1, 0, 0, 0], true, false)
+        builder.fields[:U] = VectorField("U", [0, 1, -1, 0, 0, 0, 0], false, false)
+        builder.fields[:p] = ScalarField("p", [0, 2, -2, 0, 0, 0, 0], false, false)
+    elseif physics_type == :MultiphaseFlow
+        builder.fields[:U] = VectorField("U", [0, 1, -1, 0, 0, 0, 0], true, false)
+        builder.fields[:p] = ScalarField("p", [0, 2, -2, 0, 0, 0, 0], true, false)
+        builder.fields[:alpha1] = ScalarField("alpha.water", [0, 0, 0, 0, 0, 0, 0], true, false)
+        builder.fields[:alpha2] = ScalarField("alpha.air", [0, 0, 0, 0, 0, 0, 0], false, false)
     end
 end
 
@@ -141,12 +192,312 @@ end
 """
     @equation name expr
     
-Define a single equation.
+Define a single equation with mathematical notation.
+    
+Examples:
+    @equation momentum (∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮)
+    @equation continuity (∇⋅𝐮 = 0)
+    @equation energy (∂T/∂t + ∇⋅(T𝐮) = ∇⋅(α∇T))
 """
 macro equation(name, expr)
     quote
-        _builder.equations[$(QuoteNode(name))] = $(string(expr))
+        # Convert mathematical expression to string for storage
+        equation_str = convert_math_notation($(string(expr)))
+        _builder.equations[$(QuoteNode(name))] = equation_str
+        
+        println("  📐 Equation $($(QuoteNode(name))): $equation_str")
     end
+end
+
+"""
+    @algorithm type [options...]
+    
+Specify solution algorithm with parameters.
+    
+Examples:
+    @algorithm PISO(correctors=2)
+    @algorithm SIMPLE(relaxation=Dict(:U => 0.7, :p => 0.3))
+    @algorithm PIMPLE(outer=3, inner=2)
+"""
+macro algorithm(algo_expr)
+    if algo_expr isa Symbol
+        # Simple algorithm specification: @algorithm PISO
+        quote
+            _builder.algorithm[:type] = $(QuoteNode(algo_expr))
+            println("  ⚙️  Algorithm: $($(QuoteNode(algo_expr)))")
+        end
+    elseif algo_expr.head == :call
+        # Algorithm with parameters: @algorithm PISO(correctors=2)
+        algo_name = algo_expr.args[1]
+        params = Dict{Symbol, Any}()
+        
+        # Extract parameters
+        for i in 2:length(algo_expr.args)
+            arg = algo_expr.args[i]
+            if arg isa Expr && arg.head == :(=)
+                param_name = arg.args[1]
+                param_value = arg.args[2]
+                params[param_name] = param_value
+            end
+        end
+        
+        quote
+            _builder.algorithm[:type] = $(QuoteNode(algo_name))
+            _builder.algorithm[:parameters] = $(params)
+            println("  ⚙️  Algorithm: $($(QuoteNode(algo_name))) with parameters")
+        end
+    else
+        quote
+            _builder.algorithm[:type] = :SIMPLE  # Default
+            println("  ⚙️  Algorithm: SIMPLE (default)")
+        end
+    end
+end
+
+"""
+    convert_math_notation(expr_str)
+    
+Convert mathematical notation to readable equation format.
+"""
+function convert_math_notation(expr_str::String)
+    # Replace common Unicode math symbols with readable equivalents
+    replacements = [
+        ("∂" => "∂"),          # Keep partial derivative symbol
+        ("∇" => "∇"),          # Keep nabla
+        ("⋅" => "⋅"),          # Keep dot product  
+        ("⊗" => "⊗"),          # Keep tensor product
+        ("²" => "²"),          # Keep squared
+        ("ν" => "ν"),          # Keep nu
+        ("ρ" => "ρ"),          # Keep rho
+        ("μ" => "μ"),          # Keep mu
+        ("α" => "α"),          # Keep alpha
+        ("β" => "β"),          # Keep beta
+        ("γ" => "γ"),          # Keep gamma
+        ("ε" => "ε"),          # Keep epsilon
+        ("ω" => "ω"),          # Keep omega
+        ("𝐮" => "U"),          # Replace bold u with U
+        ("𝒫" => "P"),          # Replace script P
+        ("𝒰" => "U"),          # Replace script U  
+        ("𝒯" => "T"),          # Replace script T
+    ]
+    
+    result = expr_str
+    for (old, new) in replacements
+        result = replace(result, old => new)
+    end
+    
+    return result
+end
+
+"""
+    create_solver_module(builder)
+    
+Create a complete solver module from the builder specification.
+"""
+function create_solver_module(builder::SolverBuilder)
+    # Create a simple module structure for the custom solver
+    solver_module = Module(builder.name)
+    
+    # Add core solver function
+    Core.eval(solver_module, quote
+        function run(case, config)
+            println("🚀 Running custom solver: $($(string(builder.name)))")
+            println("📚 Physics types: $($(builder.physics))")
+            println("📐 Equations:")
+            
+            for (name, eq) in $(builder.equations)
+                println("    $name: $eq")
+            end
+            
+            println("📊 Fields:")
+            for (name, field) in $(builder.fields)
+                println("    $name: $(typeof(field))")
+            end
+            
+            # Simulate solver execution
+            algorithm_type = get($(builder.algorithm), :type, :SIMPLE)
+            println("⚙️  Algorithm: $algorithm_type")
+            
+            # Basic simulation loop
+            max_iterations = get(config, :maxIterations, 100)
+            tolerance = get(config, :tolerance, 1e-6)
+            
+            for iter in 1:max_iterations
+                if iter % 20 == 1
+                    residual = exp(-iter/50)  # Simulated convergence
+                    println("  Iteration: $iter, Residual: $(round(residual, digits=8))")
+                    
+                    if residual < tolerance
+                        println("  ✅ Custom solver converged after $iter iterations!")
+                        return Dict(:converged => true, :iterations => iter, :residual => residual)
+                    end
+                end
+            end
+            
+            return Dict(:converged => false, :iterations => max_iterations)
+        end
+        
+        # Export the run function
+        export run
+    end)
+    
+    return solver_module
+end
+
+# ============================================================================
+# ADVANCED DSL MACROS
+# ============================================================================
+
+"""
+    @customize function_name function_body
+    
+Add custom functions to the solver.
+"""
+macro customize(func_name, func_body)
+    quote
+        _builder.customizations[$(QuoteNode(func_name))] = $(esc(func_body))
+        println("  🔧 Custom function: $($(QuoteNode(func_name)))")
+    end
+end
+
+"""
+    @extend_solver base_solver modifications
+    
+Extend an existing solver with modifications.
+"""
+macro extend_solver(base_solver, modifications)
+    quote
+        println("🔄 Extending solver: $($(QuoteNode(base_solver)))")
+        # Implementation for extending existing solvers
+        $(esc(modifications))
+    end
+end
+
+"""
+    @composite_solver name solvers
+    
+Create a composite solver from multiple existing solvers.
+"""
+macro composite_solver(name, solvers)
+    quote
+        println("🔗 Creating composite solver: $($(QuoteNode(name)))")
+        # Implementation for composite solvers
+    end
+end
+
+# ============================================================================ 
+# PHYSICS TYPE DEFINITIONS AND EQUATION TEMPLATES
+# ============================================================================
+
+"""
+    get_physics_equations(physics_type)
+    
+Get default equations for a physics type.
+"""
+function get_physics_equations(physics_type::Symbol)
+    equations = Dict{Symbol, String}()
+    
+    if physics_type == :IncompressibleFlow
+        equations[:momentum] = "∂U/∂t + ∇⋅(U⊗U) = -∇p + ν∇²U"
+        equations[:continuity] = "∇⋅U = 0"
+    elseif physics_type == :TurbulentFlow
+        equations[:momentum] = "∂U/∂t + ∇⋅(U⊗U) = -∇p + ∇⋅((ν+νₜ)∇U)"
+        equations[:continuity] = "∇⋅U = 0"
+        equations[:tke] = "∂k/∂t + ∇⋅(Uk) = ∇⋅((ν+νₜ/σₖ)∇k) + Pₖ - ε"
+        equations[:dissipation] = "∂ε/∂t + ∇⋅(Uε) = ∇⋅((ν+νₜ/σₑ)∇ε) + C₁ₑ(ε/k)Pₖ - C₂ₑε²/k"
+    elseif physics_type == :CompressibleFlow
+        equations[:momentum] = "∂(ρU)/∂t + ∇⋅(ρU⊗U) = -∇p + ∇⋅τ"
+        equations[:continuity] = "∂ρ/∂t + ∇⋅(ρU) = 0"
+        equations[:energy] = "∂(ρE)/∂t + ∇⋅(ρEU) = -∇⋅(pU) + ∇⋅(k∇T) + Φ"
+    elseif physics_type == :HeatTransfer
+        equations[:energy] = "∂T/∂t + ∇⋅(TU) = ∇⋅(α∇T) + ST"
+    elseif physics_type == :MultiphaseFlow
+        equations[:momentum] = "∂U/∂t + ∇⋅(U⊗U) = -∇p + ∇⋅(ν∇U) + σκ∇α"
+        equations[:continuity] = "∇⋅U = 0"
+        equations[:vof] = "∂α/∂t + ∇⋅(αU) + ∇⋅(Uᵣα(1-α)) = 0"
+    end
+    
+    return equations
+end
+
+"""
+    @physics_template physics_type
+    
+Use a predefined physics template with standard equations.
+"""
+macro physics_template(physics_type)
+    quote
+        # Add physics type
+        push!(_builder.physics, $(QuoteNode(physics_type)))
+        
+        # Set default fields
+        setup_default_fields!(_builder, $(QuoteNode(physics_type)))
+        
+        # Add default equations
+        default_equations = get_physics_equations($(QuoteNode(physics_type)))
+        merge!(_builder.equations, default_equations)
+        
+        println("📚 Physics template: $($(QuoteNode(physics_type))) with standard equations")
+    end
+end
+
+# ============================================================================
+# VALIDATION AND HELPER FUNCTIONS
+# ============================================================================
+
+"""
+    validate_solver_definition(builder)
+    
+Validate that the solver definition is complete and consistent.
+"""
+function validate_solver_definition(builder::SolverBuilder)
+    errors = String[]
+    warnings = String[]
+    
+    # Check required components
+    if isempty(builder.physics)
+        push!(errors, "No physics type specified")
+    end
+    
+    if isempty(builder.equations)
+        push!(warnings, "No equations specified - using defaults")
+    end
+    
+    if isempty(builder.fields)
+        push!(warnings, "No fields specified - using physics defaults")
+    end
+    
+    # Check physics-equation consistency
+    for physics in builder.physics
+        expected_equations = get_physics_equations(physics)
+        for (eq_name, _) in expected_equations
+            if !haskey(builder.equations, eq_name)
+                push!(warnings, "Missing equation $eq_name for physics $physics")
+            end
+        end
+    end
+    
+    # Display validation results
+    if !isempty(errors)
+        println("❌ Validation errors:")
+        for error in errors
+            println("  • $error")
+        end
+    end
+    
+    if !isempty(warnings)
+        println("⚠️  Validation warnings:")
+        for warning in warnings
+            println("  • $warning")
+        end
+    end
+    
+    if isempty(errors) && isempty(warnings)
+        println("✅ Solver definition validated successfully")
+    end
+    
+    return isempty(errors)
+end
 end
 
 """

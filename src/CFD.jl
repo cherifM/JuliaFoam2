@@ -10,6 +10,10 @@ export SolverRegistry, SolverDSL, DeveloperTools, UserInterface, Development
 export HPCOptimizedPISO, HPCOptimizedSIMPLE, solve_steady!
 export MathematicalPhysics, BoundaryConditions
 
+# Export ecosystem components
+export NamedSolvers, Visualization, TurbulenceModels, WallFunctions
+export DomainDecomposition, GPUAcceleration, SIMDOperators, ParallelLinearAlgebra
+
 # Main user interface exports
 export solve, list_solvers, solver_help, adapt_solver
 export @solver, @physics, @equation, @quick_solver
@@ -42,6 +46,18 @@ include("Solvers/SolverRegistry.jl")
 include("Solvers/SolverDSL.jl")
 include("Solvers/DeveloperTools.jl")
 include("Solvers/UserInterface.jl")
+include("Solvers/NamedSolvers.jl")
+
+# Include ecosystem components
+include("PostProcess/Visualization.jl")
+include("Physics/TurbulenceModels.jl")
+include("Physics/WallFunctions.jl")
+
+# Include HPC modules
+include("HPC/DomainDecomposition.jl")
+include("HPC/GPUAcceleration.jl") 
+include("HPC/SIMDOperators.jl")
+include("HPC/ParallelLinearAlgebra.jl")
 
 # Include workflow system
 include("Workflow/FVMWorkflow.jl")
@@ -83,9 +99,21 @@ using .SolverRegistry
 using .SolverDSL
 using .DeveloperTools  
 using .UserInterface
+using .NamedSolvers
 using .Utilities
 using .FVMWorkflow
 using .CFDTerminal
+
+# Use ecosystem components
+using .Visualization
+using .TurbulenceModels
+using .WallFunctions
+
+# Use HPC components
+using .DomainDecomposition
+using .GPUAcceleration
+using .SIMDOperators
+using .ParallelLinearAlgebra
 # HPC optimizations are now part of Solvers module
 using .UnicodeDSL
 using .SmartValidation
@@ -316,6 +344,31 @@ end
 
 # Export the verified solver constructors (using incompressible solvers)
 export default_solver, create_solver
+
+# ============================================================================
+# Export Ecosystem Components
+# ============================================================================
+
+# Named solver exports from ecosystem
+export FlowSolver, CavityFlow, ChannelFlow, AerodynamicsSolver
+export HeatSolver, TurbulentFlow, CompressibleSolver
+export MixingFlow, MultiPhaseSolver, ReactiveFlow
+
+# Visualization and post-processing exports
+export FieldViewer, ContourPlot, VectorPlot, ParticlePath
+export ForceCalculator, FlowStatistics, EnergyAnalysis
+export export_vtk, export_tecplot, export_csv, animate_solution
+
+# Turbulence model exports
+export kEpsilonRealizable, kOmegaSST, kOmegaAdvanced
+export StandardWallFunction, EnhancedWallFunction, LowReWallFunction
+export calculate_turbulent_viscosity!, solve_turbulence_transport!
+
+# HPC acceleration exports  
+export DistributedSparseMatrix, ParallelBiCGStab, ParallelGMRES
+export DomainPartitioner, LoadBalancer, ParallelData
+export simd_gradient!, simd_divergence!, simd_laplacian!
+export gpu_turbulent_viscosity_kernel!, gpu_wall_function_kernel!
 
 # ============================================================================
 # Additional Convenience Functions

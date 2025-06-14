@@ -126,10 +126,10 @@ end
 """
     register_builtin_solvers()
     
-Register the 13 built-in production solvers.
+Register the built-in production solvers including ecosystem named solvers.
 """
 function register_builtin_solvers()
-    # Incompressible flow solvers
+    # Core incompressible flow solvers
     REGISTERED_SOLVERS[:PISO] = SolverDefinition(
         :PISO, :standard, "Transient incompressible flow solver",
         [:IncompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
@@ -146,6 +146,82 @@ function register_builtin_solvers()
         :PIMPLE, :standard, "Transient incompressible flow solver with PIMPLE algorithm",
         [:IncompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
         [:U, :p], [], :PIMPLE, SolverRegistry, Dict()
+    )
+    
+    # Ecosystem named solvers
+    register_ecosystem_solvers()
+end
+
+"""
+    register_ecosystem_solvers()
+    
+Register all ecosystem named solvers for better user experience.
+"""
+function register_ecosystem_solvers()
+    # Flow solvers
+    REGISTERED_SOLVERS[:FlowSolver] = SolverDefinition(
+        :FlowSolver, :ecosystem, "General-purpose incompressible flow solver with automatic algorithm selection",
+        [:IncompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [:turbulence], :AUTO, SolverRegistry, Dict(:family => :flow)
+    )
+    
+    REGISTERED_SOLVERS[:CavityFlow] = SolverDefinition(
+        :CavityFlow, :ecosystem, "Specialized solver for lid-driven cavity flows and enclosed geometries",
+        [:IncompressibleFlow], Dict(:momentum => "∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [], :SIMPLE, SolverRegistry, Dict(:family => :flow, :geometry => :cavity)
+    )
+    
+    REGISTERED_SOLVERS[:ChannelFlow] = SolverDefinition(
+        :ChannelFlow, :ecosystem, "Optimized solver for pipe and channel flows",
+        [:IncompressibleFlow], Dict(:momentum => "∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [:turbulence], :SIMPLE, SolverRegistry, Dict(:family => :flow, :geometry => :channel)
+    )
+    
+    REGISTERED_SOLVERS[:AerodynamicsSolver] = SolverDefinition(
+        :AerodynamicsSolver, :ecosystem, "High-performance solver for external aerodynamics",
+        [:IncompressibleFlow, :CompressibleFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p], [:turbulence, :forces], :AUTO, SolverRegistry, Dict(:family => :flow, :application => :aerodynamics)
+    )
+    
+    # Heat transfer solvers
+    REGISTERED_SOLVERS[:HeatSolver] = SolverDefinition(
+        :HeatSolver, :ecosystem, "Heat transfer solver with optional fluid flow coupling",
+        [:HeatTransfer, :IncompressibleFlow], Dict(:energy => "∂T/∂t + ∇⋅(𝐮T) = α∇²T", :momentum => "∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮"),
+        [:T, :U, :p], [], :AUTO, SolverRegistry, Dict(:family => :heat_transfer)
+    )
+    
+    # Turbulence solvers
+    REGISTERED_SOLVERS[:TurbulentFlow] = SolverDefinition(
+        :TurbulentFlow, :ecosystem, "Advanced turbulence solver with multiple RANS models",
+        [:IncompressibleFlow, :TurbulentFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮 + ∇⋅τᵣ", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p, :k, :epsilon], [], :AUTO, SolverRegistry, Dict(:family => :turbulence)
+    )
+    
+    # Compressible solvers
+    REGISTERED_SOLVERS[:CompressibleSolver] = SolverDefinition(
+        :CompressibleSolver, :ecosystem, "Compressible flow solver with shock capturing capabilities",
+        [:CompressibleFlow], Dict(:continuity => "∂ρ/∂t + ∇⋅(ρ𝐮) = 0", :momentum => "∂(ρ𝐮)/∂t + ∇⋅(ρ𝐮⊗𝐮) = -∇p + ∇⋅τ"),
+        [:U, :p, :rho, :T], [], :PIMPLE, SolverRegistry, Dict(:family => :compressible)
+    )
+    
+    # Multiphase solvers
+    REGISTERED_SOLVERS[:MultiPhaseSolver] = SolverDefinition(
+        :MultiPhaseSolver, :ecosystem, "Two-phase flow solver using Volume of Fluid method",
+        [:IncompressibleFlow, :MultiphaseFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮", :vof => "∂α/∂t + ∇⋅(α𝐮) = 0"),
+        [:U, :p, :alpha], [], :PIMPLE, SolverRegistry, Dict(:family => :multiphase)
+    )
+    
+    # Specialized solvers
+    REGISTERED_SOLVERS[:MixingFlow] = SolverDefinition(
+        :MixingFlow, :ecosystem, "Specialized solver for mixing applications and stirred tanks",
+        [:IncompressibleFlow, :TurbulentFlow], Dict(:momentum => "∂𝐮/∂t + ∇⋅(𝐮⊗𝐮) = -∇p + ν∇²𝐮 + ∇⋅τᵣ", :continuity => "∇⋅𝐮 = 0"),
+        [:U, :p, :k, :epsilon], [:impeller], :PIMPLE, SolverRegistry, Dict(:family => :specialized, :application => :mixing)
+    )
+    
+    REGISTERED_SOLVERS[:ReactiveFlow] = SolverDefinition(
+        :ReactiveFlow, :ecosystem, "Combustion and reactive flow solver with species transport",
+        [:CompressibleFlow, :ReactiveFlow], Dict(:continuity => "∂ρ/∂t + ∇⋅(ρ𝐮) = 0", :species => "∂(ρYᵢ)/∂t + ∇⋅(ρ𝐮Yᵢ) = ∇⋅(ρDᵢ∇Yᵢ) + ω̇ᵢ"),
+        [:U, :p, :T, :Y], [:chemistry], :PIMPLE, SolverRegistry, Dict(:family => :specialized, :application => :combustion)
     )
     
     REGISTERED_SOLVERS[:icoFoam] = SolverDefinition(
