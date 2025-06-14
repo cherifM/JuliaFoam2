@@ -8,7 +8,7 @@ module FVMWorkflow
 export @fvm_workflow, @stage, WorkflowStage, execute_workflow
 export display_mathematics, analyze_discretization, show_matrix_structure
 
-using ..CFD
+using ..CFDCore
 using ..MathematicalPhysics
 using LinearAlgebra
 using SparseArrays

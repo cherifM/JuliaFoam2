@@ -89,16 +89,18 @@ Create linear field test: φ(x,y) = ax + by + c
 Expected gradient: ∇φ = [a, b]
 """
 function create_linear_test(domain_bounds::Tuple{SVector{N,T}, SVector{N,T}}) where {T,N}
-    if N == 2
+    exact_func, exact_grad, exact_lapl = if N == 2
         # φ(x,y) = 2x + 3y + 1
-        exact_func(coords) = 2.0 * coords[1] + 3.0 * coords[2] + 1.0
-        exact_grad(coords) = SVector{2,T}(2.0, 3.0)
-        exact_lapl(coords) = 0.0  # Linear function has zero Laplacian
+        linear_func_2d(coords) = 2.0 * coords[1] + 3.0 * coords[2] + 1.0
+        linear_grad_2d(coords) = SVector{2,T}(2.0, 3.0)
+        linear_lapl_2d(coords) = 0.0  # Linear function has zero Laplacian
+        (linear_func_2d, linear_grad_2d, linear_lapl_2d)
     elseif N == 3
         # φ(x,y,z) = 2x + 3y + 4z + 1  
-        exact_func(coords) = 2.0 * coords[1] + 3.0 * coords[2] + 4.0 * coords[3] + 1.0
-        exact_grad(coords) = SVector{3,T}(2.0, 3.0, 4.0)
-        exact_lapl(coords) = 0.0
+        linear_func_3d(coords) = 2.0 * coords[1] + 3.0 * coords[2] + 4.0 * coords[3] + 1.0
+        linear_grad_3d(coords) = SVector{3,T}(2.0, 3.0, 4.0)
+        linear_lapl_3d(coords) = 0.0
+        (linear_func_3d, linear_grad_3d, linear_lapl_3d)
     else
         throw(ArgumentError("Unsupported dimension: $N"))
     end
@@ -118,22 +120,24 @@ Create quadratic field test: φ(x,y) = ax² + by² + cxy + dx + ey + f
 Expected gradient: ∇φ = [2ax + cy + d, 2by + cx + e]
 """
 function create_quadratic_test(domain_bounds::Tuple{SVector{N,T}, SVector{N,T}}) where {T,N}
-    if N == 2
+    exact_func, exact_grad, exact_lapl = if N == 2
         # φ(x,y) = x² + 2y² + xy + x + y + 1
-        exact_func(coords) = coords[1]^2 + 2.0*coords[2]^2 + coords[1]*coords[2] + coords[1] + coords[2] + 1.0
-        exact_grad(coords) = SVector{2,T}(2.0*coords[1] + coords[2] + 1.0, 4.0*coords[2] + coords[1] + 1.0)
-        exact_lapl(coords) = 2.0 + 4.0  # ∂²φ/∂x² + ∂²φ/∂y² = 2 + 4 = 6
+        quad_func_2d(coords) = coords[1]^2 + 2.0*coords[2]^2 + coords[1]*coords[2] + coords[1] + coords[2] + 1.0
+        quad_grad_2d(coords) = SVector{2,T}(2.0*coords[1] + coords[2] + 1.0, 4.0*coords[2] + coords[1] + 1.0)
+        quad_lapl_2d(coords) = 2.0 + 4.0  # ∂²φ/∂x² + ∂²φ/∂y² = 2 + 4 = 6
+        (quad_func_2d, quad_grad_2d, quad_lapl_2d)
     elseif N == 3
         # φ(x,y,z) = x² + y² + z² + xy + yz + zx + x + y + z + 1
-        exact_func(coords) = coords[1]^2 + coords[2]^2 + coords[3]^2 + 
+        quad_func_3d(coords) = coords[1]^2 + coords[2]^2 + coords[3]^2 + 
                             coords[1]*coords[2] + coords[2]*coords[3] + coords[3]*coords[1] +
                             coords[1] + coords[2] + coords[3] + 1.0
-        exact_grad(coords) = SVector{3,T}(
+        quad_grad_3d(coords) = SVector{3,T}(
             2.0*coords[1] + coords[2] + coords[3] + 1.0,
             2.0*coords[2] + coords[1] + coords[3] + 1.0, 
             2.0*coords[3] + coords[2] + coords[1] + 1.0
         )
-        exact_lapl(coords) = 6.0  # ∂²φ/∂x² + ∂²φ/∂y² + ∂²φ/∂z² = 2 + 2 + 2 = 6
+        quad_lapl_3d(coords) = 6.0  # ∂²φ/∂x² + ∂²φ/∂y² + ∂²φ/∂z² = 2 + 2 + 2 = 6
+        (quad_func_3d, quad_grad_3d, quad_lapl_3d)
     else
         throw(ArgumentError("Unsupported dimension: $N"))
     end
@@ -153,23 +157,25 @@ Create trigonometric field test: φ(x,y) = sin(πx)cos(πy)
 Expected gradient: ∇φ = [π cos(πx)cos(πy), -π sin(πx)sin(πy)]
 """
 function create_trigonometric_test(domain_bounds::Tuple{SVector{N,T}, SVector{N,T}}) where {T,N}
-    if N == 2
+    exact_func, exact_grad, exact_lapl = if N == 2
         # φ(x,y) = sin(π*x) * cos(π*y)
-        exact_func(coords) = sin(π * coords[1]) * cos(π * coords[2])
-        exact_grad(coords) = SVector{2,T}(
+        trig_func_2d(coords) = sin(π * coords[1]) * cos(π * coords[2])
+        trig_grad_2d(coords) = SVector{2,T}(
             π * cos(π * coords[1]) * cos(π * coords[2]),
             -π * sin(π * coords[1]) * sin(π * coords[2])
         )
-        exact_lapl(coords) = -2.0 * π^2 * sin(π * coords[1]) * cos(π * coords[2])
+        trig_lapl_2d(coords) = -2.0 * π^2 * sin(π * coords[1]) * cos(π * coords[2])
+        (trig_func_2d, trig_grad_2d, trig_lapl_2d)
     elseif N == 3
         # φ(x,y,z) = sin(π*x) * cos(π*y) * sin(π*z)
-        exact_func(coords) = sin(π * coords[1]) * cos(π * coords[2]) * sin(π * coords[3])
-        exact_grad(coords) = SVector{3,T}(
+        trig_func_3d(coords) = sin(π * coords[1]) * cos(π * coords[2]) * sin(π * coords[3])
+        trig_grad_3d(coords) = SVector{3,T}(
             π * cos(π * coords[1]) * cos(π * coords[2]) * sin(π * coords[3]),
             -π * sin(π * coords[1]) * sin(π * coords[2]) * sin(π * coords[3]),
             π * sin(π * coords[1]) * cos(π * coords[2]) * cos(π * coords[3])
         )
-        exact_lapl(coords) = -3.0 * π^2 * sin(π * coords[1]) * cos(π * coords[2]) * sin(π * coords[3])
+        trig_lapl_3d(coords) = -3.0 * π^2 * sin(π * coords[1]) * cos(π * coords[2]) * sin(π * coords[3])
+        (trig_func_3d, trig_grad_3d, trig_lapl_3d)
     else
         throw(ArgumentError("Unsupported dimension: $N"))
     end

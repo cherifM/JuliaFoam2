@@ -12,7 +12,7 @@ export MathematicalPhysics, BoundaryConditions
 
 # Export ecosystem components
 export NamedSolvers, Visualization, TurbulenceModels, WallFunctions
-export DomainDecomposition, GPUAcceleration, SIMDOperators, ParallelLinearAlgebra
+# export DomainDecomposition, GPUAcceleration, SIMDOperators, ParallelLinearAlgebra  # Temporarily disabled
 
 # Main user interface exports
 export solve, list_solvers, solver_help, adapt_solver
@@ -50,14 +50,47 @@ include("Solvers/NamedSolvers.jl")
 
 # Include ecosystem components
 include("PostProcess/Visualization.jl")
-include("Physics/TurbulenceModels.jl")
 include("Physics/WallFunctions.jl")
+include("Physics/TurbulenceModels.jl")
 
-# Include HPC modules
-include("HPC/DomainDecomposition.jl")
-include("HPC/GPUAcceleration.jl") 
-include("HPC/SIMDOperators.jl")
-include("HPC/ParallelLinearAlgebra.jl")
+# Include HPC modules with conditional loading
+const HPC_MODULES_AVAILABLE = Dict{Symbol, Bool}()
+
+# Test and include DomainDecomposition (already has conditional loading)
+try
+    include("HPC/DomainDecomposition.jl")
+    HPC_MODULES_AVAILABLE[:DomainDecomposition] = true
+catch e
+    @warn "DomainDecomposition module failed to load: $e"
+    HPC_MODULES_AVAILABLE[:DomainDecomposition] = false
+end
+
+# Test and include GPUAcceleration
+try
+    include("HPC/GPUAcceleration.jl")
+    HPC_MODULES_AVAILABLE[:GPUAcceleration] = true
+catch e
+    @warn "GPUAcceleration module failed to load (likely missing CUDA/AMDGPU): $e"
+    HPC_MODULES_AVAILABLE[:GPUAcceleration] = false
+end
+
+# Test and include SIMDOperators
+try
+    include("HPC/SIMDOperators.jl")
+    HPC_MODULES_AVAILABLE[:SIMDOperators] = true
+catch e
+    @warn "SIMDOperators module failed to load (likely missing LoopVectorization): $e"
+    HPC_MODULES_AVAILABLE[:SIMDOperators] = false
+end
+
+# Test and include ParallelLinearAlgebra
+try
+    include("HPC/ParallelLinearAlgebra.jl")
+    HPC_MODULES_AVAILABLE[:ParallelLinearAlgebra] = true
+catch e
+    @warn "ParallelLinearAlgebra module failed to load (likely missing MPI): $e"
+    HPC_MODULES_AVAILABLE[:ParallelLinearAlgebra] = false
+end
 
 # Include workflow system
 include("Workflow/FVMWorkflow.jl")
@@ -109,12 +142,22 @@ using .Visualization
 using .TurbulenceModels
 using .WallFunctions
 
-# Use HPC components
-using .DomainDecomposition
-using .GPUAcceleration
-using .SIMDOperators
-using .ParallelLinearAlgebra
-# HPC optimizations are now part of Solvers module
+# Use HPC components conditionally
+if HPC_MODULES_AVAILABLE[:DomainDecomposition]
+    using .DomainDecomposition
+end
+
+if HPC_MODULES_AVAILABLE[:GPUAcceleration]
+    using .GPUAcceleration
+end
+
+if HPC_MODULES_AVAILABLE[:SIMDOperators]
+    using .SIMDOperators
+end
+
+if HPC_MODULES_AVAILABLE[:ParallelLinearAlgebra]
+    using .ParallelLinearAlgebra
+end
 using .UnicodeDSL
 using .SmartValidation
 using .InteractiveHelpers
@@ -364,11 +407,22 @@ export kEpsilonRealizable, kOmegaSST, kOmegaAdvanced
 export StandardWallFunction, EnhancedWallFunction, LowReWallFunction
 export calculate_turbulent_viscosity!, solve_turbulence_transport!
 
-# HPC acceleration exports  
-export DistributedSparseMatrix, ParallelBiCGStab, ParallelGMRES
-export DomainPartitioner, LoadBalancer, ParallelData
-export simd_gradient!, simd_divergence!, simd_laplacian!
-export gpu_turbulent_viscosity_kernel!, gpu_wall_function_kernel!
+# HPC acceleration exports (conditional)
+if HPC_MODULES_AVAILABLE[:ParallelLinearAlgebra]
+    export DistributedSparseMatrix, ParallelBiCGStab, ParallelGMRES
+end
+
+if HPC_MODULES_AVAILABLE[:DomainDecomposition]
+    export DomainPartitioner, LoadBalancer, ParallelData
+end
+
+if HPC_MODULES_AVAILABLE[:SIMDOperators]
+    export simd_gradient!, simd_divergence!, simd_laplacian!
+end
+
+if HPC_MODULES_AVAILABLE[:GPUAcceleration]
+    export gpu_turbulent_viscosity_kernel!, gpu_wall_function_kernel!
+end
 
 # ============================================================================
 # Additional Convenience Functions

@@ -7,11 +7,57 @@ for large-scale distributed CFD simulations.
 
 module DomainDecomposition
 
-using MPI
-using Metis, ParMETIS
+# Conditional MPI loading
+const MPI_AVAILABLE = try
+    using MPI
+    true
+catch
+    @warn "MPI not available, parallel domain decomposition disabled"
+    false
+end
+
+# Fallback types when MPI is not available
+if !MPI_AVAILABLE
+    struct FallbackComm end
+    struct FallbackRequest end
+    
+    # Create a minimal MPI interface
+    module MPI
+        using ..DomainDecomposition: FallbackComm, FallbackRequest
+        const Comm = FallbackComm
+        const Request = FallbackRequest
+        const COMM_WORLD = FallbackComm()
+    end
+end
+
+# Conditional METIS loading  
+const METIS_AVAILABLE = try
+    using Metis, ParMETIS
+    true
+catch
+    @warn "Metis/ParMETIS not available, graph partitioning disabled" 
+    false
+end
 using SparseArrays, LinearAlgebra
-using Graphs, SimpleWeightedGraphs
-using TimerOutputs, StaticArrays
+using StaticArrays
+
+# Conditional graph libraries
+const GRAPHS_AVAILABLE = try
+    using Graphs, SimpleWeightedGraphs
+    true
+catch
+    @warn "Graphs/SimpleWeightedGraphs not available, graph algorithms disabled"
+    false
+end
+
+# Conditional timing
+const TIMERS_AVAILABLE = try
+    using TimerOutputs
+    true
+catch
+    @warn "TimerOutputs not available, timing disabled"
+    false
+end
 using ..CFDCore: AbstractMesh, Cell, Face, Node
 
 export AbstractPartitioner, MetisPartitioner, ParMETISPartitioner, DynamicPartitioner

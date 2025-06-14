@@ -8,9 +8,55 @@ and distributed memory management for large-scale CFD simulations.
 module ParallelLinearAlgebra
 
 using LinearAlgebra, SparseArrays
-using MPI
-using TimerOutputs
-using PreallocationTools, ArrayInterface
+
+# Conditional timing support
+const TIMER_AVAILABLE = try
+    using TimerOutputs
+    true
+catch
+    @warn "TimerOutputs not available, timing disabled"
+    false
+end
+
+# Conditional MPI loading
+const MPI_AVAILABLE = try
+    using MPI
+    true
+catch
+    @warn "MPI not available, parallel linear algebra disabled"
+    false
+end
+
+# Fallback types when MPI is not available
+if !MPI_AVAILABLE
+    struct FallbackComm end
+    struct FallbackRequest end
+    
+    # Create a minimal MPI interface
+    module MPI
+        using ..ParallelLinearAlgebra: FallbackComm, FallbackRequest
+        const Comm = FallbackComm
+        const Request = FallbackRequest
+        const COMM_WORLD = FallbackComm()
+    end
+end
+
+# Conditional optimization packages
+const PREALLOCATION_AVAILABLE = try
+    using PreallocationTools
+    true
+catch
+    @warn "PreallocationTools not available, using standard allocation"
+    false
+end
+
+const ARRAY_INTERFACE_AVAILABLE = try
+    using ArrayInterface
+    true
+catch
+    @warn "ArrayInterface not available, using standard array operations"
+    false
+end
 
 export AbstractParallelMatrix, DistributedSparseMatrix
 export AbstractParallelSolver, ParallelBiCGStab, ParallelGMRES, ParallelAMG

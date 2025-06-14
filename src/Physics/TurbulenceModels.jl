@@ -334,8 +334,8 @@ Update turbulence fields using wall functions at wall boundaries.
 """
 function update_wall_functions!(model::AbstractTurbulenceModel, mesh::AbstractMesh,
                                U::VectorField, k::ScalarField, ε_or_ω::ScalarField,
-                               νt::AbstractVector{Float64}, wall_function::AbstractWallFunction,
-                               wall_patches::Vector{String})
+                               νt::AbstractVector{Float64}, wall_patches::Vector{String},
+                               wall_function::AbstractWallFunction)
     
     # Apply wall function corrections
     apply_wall_function!(wall_function, mesh, U, k, ε_or_ω, 1e-5, wall_patches)

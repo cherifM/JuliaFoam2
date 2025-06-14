@@ -7,11 +7,61 @@ and iterative solvers with optimal memory management.
 
 module GPUAcceleration
 
-using CUDA, AMDGPU
-using KernelAbstractions, Adapt
-using GPUArrays, StaticArrays
-using TimerOutputs, BenchmarkTools
+# Conditional GPU package loading
+const CUDA_AVAILABLE = try
+    using CUDA
+    true
+catch
+    @warn "CUDA not available, NVIDIA GPU acceleration disabled"
+    false
+end
+
+const AMDGPU_AVAILABLE = try
+    using AMDGPU
+    true
+catch
+    @warn "AMDGPU not available, AMD GPU acceleration disabled"  
+    false
+end
+
+const KERNEL_ABSTRACTIONS_AVAILABLE = try
+    using KernelAbstractions, Adapt
+    true
+catch
+    @warn "KernelAbstractions not available, using fallback implementations"
+    false
+end
+
+# Standard dependencies
+using StaticArrays
 using ..CFDCore: AbstractMesh, ScalarField, VectorField
+
+# Conditional timing support
+const TIMER_AVAILABLE = try
+    using TimerOutputs
+    true
+catch
+    @warn "TimerOutputs not available, timing disabled"
+    false
+end
+
+# Conditional GPU array support
+if CUDA_AVAILABLE || AMDGPU_AVAILABLE
+    try
+        using GPUArrays
+    catch
+        @warn "GPUArrays not available, using fallback implementations"
+    end
+end
+
+# Conditional benchmarking
+const BENCHMARKING_AVAILABLE = try
+    using BenchmarkTools
+    true
+catch
+    @warn "BenchmarkTools not available, benchmarking disabled"
+    false
+end
 
 export GPUField, GPUMesh, AbstractGPUBackend
 export CUDABackend, ROCmBackend, adapt_to_gpu, adapt_to_cpu

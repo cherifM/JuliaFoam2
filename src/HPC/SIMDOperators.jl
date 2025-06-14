@@ -7,10 +7,44 @@ AVX-512, cache optimization, and loop vectorization techniques.
 
 module SIMDOperators
 
-using LoopVectorization, SIMD
+# Conditional SIMD package loading
+const LOOP_VECTORIZATION_AVAILABLE = try
+    using LoopVectorization
+    true
+catch
+    @warn "LoopVectorization not available, using standard loops"
+    false
+end
+
+const SIMD_AVAILABLE = try
+    using SIMD
+    true
+catch
+    @warn "SIMD not available, using scalar operations"
+    false
+end
+
+# Standard dependencies
 using StaticArrays, LinearAlgebra
-using BenchmarkTools, TimerOutputs
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Face, Cell
+
+# Conditional timing support
+const TIMER_AVAILABLE = try
+    using TimerOutputs
+    true
+catch
+    @warn "TimerOutputs not available, timing disabled"
+    false
+end
+
+# Conditional benchmarking
+const BENCHMARKING_AVAILABLE = try
+    using BenchmarkTools
+    true
+catch
+    @warn "BenchmarkTools not available, benchmarking disabled"
+    false
+end
 
 export simd_gradient!, simd_divergence!, simd_laplacian!
 export simd_turbulent_viscosity!, simd_strain_rate_magnitude!
