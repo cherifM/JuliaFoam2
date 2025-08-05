@@ -245,12 +245,15 @@ function example_4_monitoring()
         # Execute function objects
         force_result = execute!(forces, [U, p], time)
         
-        # Simulate residuals
-        mock_residuals = Dict(
-            "U" => 1e-4 * exp(-time_step),
-            "p" => 1e-5 * exp(-time_step)
+        # Calculate real residuals
+        U_residual = norm(U.data - U.old) / (norm(U.old) + 1e-10)
+        p_residual = norm(p.data - p.old) / (norm(p.old) + 1e-10)
+        
+        real_residuals = Dict(
+            "U" => U_residual,
+            "p" => p_residual
         )
-        execute!(residuals_monitor, mock_residuals, time)
+        execute!(residuals_monitor, real_residuals, time)
         
         println("  Step $time_step: t = $(@sprintf("%.2f", time))s")
     end

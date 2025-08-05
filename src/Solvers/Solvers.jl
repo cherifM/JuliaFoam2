@@ -74,6 +74,10 @@ using .IncompressibleSolvers
 # Include improved SIMPLE solver with Rhie-Chow
 include("improved_simple.jl")
 
+# Include time integration schemes
+include("TimeIntegration.jl")
+using .TimeIntegration
+
 # Note: parallel HPC solvers, GPU solvers, and HPC-optimized solvers have been removed
 # during code cleanup to eliminate incomplete/placeholder implementations.
 # Use the working solver implementations in incompressibleSolvers.jl and improved_simple.jl

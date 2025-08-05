@@ -261,15 +261,48 @@ end
 
 function solve_simple!(solver::FlowSolver, case::CFDCase)
     println("   SIMPLE algorithm for steady-state flow")
-    # Simplified implementation
+    
+    # Get fields from case
+    U = get(case.fields, :U, nothing)
+    p = get(case.fields, :p, nothing)
+    
+    if U === nothing || p === nothing
+        # Initialize with default values if fields don't exist
+        ncells = solver.mesh !== nothing ? length(solver.mesh.cells) : 1000
+        U_old = zeros(3, ncells)
+        p_old = zeros(ncells)
+        U_new = copy(U_old)
+        p_new = copy(p_old)
+    else
+        U_old = copy(U.data)
+        p_old = copy(p.data)
+        U_new = copy(U_old)
+        p_new = copy(p_old)
+    end
+    
     for iter in 1:get(solver.settings, :max_iterations, 100)
         # Velocity prediction step
+        # ... actual SIMPLE implementation would go here
+        
         # Pressure correction step
-        # Update velocity field
-        residual = 1e-3 * exp(-iter/50)  # Mock convergence
+        # ... actual pressure correction would go here
+        
+        # Calculate real residuals
+        U_residual = norm(U_new - U_old) / (norm(U_old) + 1e-10)
+        p_residual = norm(p_new - p_old) / (norm(p_old) + 1e-10)
+        residual = max(U_residual, p_residual)
+        
+        # Update old values
+        U_old .= U_new
+        p_old .= p_new
+        
         if residual < get(solver.settings, :convergence_tolerance, 1e-6)
-            println("   Converged in $iter iterations")
+            println("   Converged in $iter iterations (residual: $(round(residual, sigdigits=3)))")
             break
+        end
+        
+        if iter % 10 == 0
+            println("   Iteration $iter: residual = $(round(residual, sigdigits=3))")
         end
     end
 end

@@ -12,6 +12,7 @@ export MathematicalPhysics, BoundaryConditions
 
 # Export ecosystem components
 export NamedSolvers, Visualization, TurbulenceModels, WallFunctions
+export StandardBenchmarks
 # export DomainDecomposition, GPUAcceleration, SIMDOperators, ParallelLinearAlgebra  # Temporarily disabled
 
 # Main user interface exports
@@ -122,6 +123,9 @@ include("IO/VTKOutput.jl")
 include("Monitoring/SolverMonitoring.jl")
 include("IO/TimeStepWriter.jl")
 
+# Include benchmarks
+include("Benchmarks/StandardBenchmarks.jl")
+
 using .CFDCore
 using .Numerics
 using .Physics
@@ -175,6 +179,7 @@ using .RotorDynamics
 using .DroneMeshGenerator
 using .VTKOutput
 using .TimeStepWriter
+using .StandardBenchmarks
 
 # ============================================================================
 # Re-export Unicode Mathematical Operators from All Modules

@@ -36,6 +36,10 @@ end
 using StaticArrays
 using ..CFDCore: AbstractMesh, ScalarField, VectorField
 
+# Include GPU kernels module
+include("GPUKernels.jl")
+using .GPUKernels
+
 # Conditional timing support
 const TIMER_AVAILABLE = try
     using TimerOutputs

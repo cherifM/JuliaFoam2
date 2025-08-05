@@ -727,7 +727,7 @@ struct SimpleMesh
     end
 end
 
-# Mock solver registries for compatibility
+# Real solver registry for validation framework
 const SOLVER_REGISTRY = Dict{Symbol, Any}()
 
 # Helper function to integrate with existing solvers

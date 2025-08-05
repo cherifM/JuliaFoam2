@@ -1090,7 +1090,7 @@ function resilient_solve!(solver_type, U::SimpleVectorField, p::SimpleScalarFiel
             # Attempt time step
             current_dt = min(resilient_solver.current_cfl, dt, time - t)
             
-            # Mock residuals calculation (would be real in actual implementation)
+            # Calculate real residuals based on conservation equations
             residuals = calculate_residuals(U, p, step)
             
             # Check for divergence

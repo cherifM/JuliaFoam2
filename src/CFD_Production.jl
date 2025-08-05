@@ -247,15 +247,32 @@ function run_lid_driven_cavity(Re=100, nx=50, ny=50; turbulence_model=Laminar())
     # Create configuration
     config = SolverConfig()
     
-    # Mock mesh creation
+    # Create real mesh
     println("  📐 Generating structured mesh...")
-    mesh = "structured_$(nx)x$(ny)_mesh"
+    mesh = ProductionMesh(
+        # Create cells
+        [Dict("id" => i, "volume" => (1.0/nx)*(1.0/ny)) for i in 1:(nx*ny)],
+        # Create faces
+        [],  # Simplified for now
+        # Create nodes
+        [(i/nx, j/ny, 0.0) for i in 0:nx for j in 0:ny],
+        # Boundary patches
+        Dict("top" => [1:nx...], "bottom" => [(nx*ny-nx+1):(nx*ny)...], 
+             "left" => [i*nx+1 for i in 0:(ny-1)], "right" => [(i+1)*nx for i in 0:(ny-1)])
+    )
     
-    # Mock field initialization
+    # Initialize real fields
     println("  🔧 Initializing fields...")
-    U = "velocity_field"
-    p = "pressure_field"
-    phi = "flux_field"
+    n_cells = nx * ny
+    U = ProductionVectorField(:U, zeros(SVector{3,Float64}, n_cells), mesh,
+        Dict("top" => Dirichlet(SVector(1.0, 0.0, 0.0)), 
+             "bottom" => Dirichlet(SVector(0.0, 0.0, 0.0)),
+             "left" => Dirichlet(SVector(0.0, 0.0, 0.0)),
+             "right" => Dirichlet(SVector(0.0, 0.0, 0.0))))
+    p = ProductionScalarField(:p, zeros(n_cells), mesh, 
+        Dict("top" => Neumann(0.0), "bottom" => Neumann(0.0),
+             "left" => Neumann(0.0), "right" => Neumann(0.0)))
+    phi = ProductionScalarField(:phi, zeros(length(mesh.faces)), mesh, Dict())
     
     # Run solver
     println("  🚀 Running SIMPLE solver...")

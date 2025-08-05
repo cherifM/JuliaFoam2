@@ -49,6 +49,11 @@ include("fvc.jl")
 
 include("fvm.jl")
 
+# Include boundary condition enforcement module
+include("BoundaryConditionEnforcement.jl")
+using .BoundaryConditionEnforcement
+export BoundaryConditionEnforcement, enforce_boundary_conditions!
+
 # ============================================================================
 # Mathematical Unicode Operators for Enhanced CFD Notation
 # ============================================================================
