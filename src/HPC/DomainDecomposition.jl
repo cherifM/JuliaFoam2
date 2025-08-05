@@ -7,6 +7,9 @@ for large-scale distributed CFD simulations.
 
 module DomainDecomposition
 
+# Import required types from CFDCore
+using ..CFDCore: AbstractMesh, Cell, Face, Node
+
 # Conditional MPI loading
 const MPI_AVAILABLE = try
     using MPI
@@ -21,13 +24,15 @@ if !MPI_AVAILABLE
     struct FallbackComm end
     struct FallbackRequest end
     
-    # Create a minimal MPI interface
-    module MPI
-        using ..DomainDecomposition: FallbackComm, FallbackRequest
-        const Comm = FallbackComm
-        const Request = FallbackRequest
-        const COMM_WORLD = FallbackComm()
-    end
+    # Create fallback constants
+    const MPI_Comm = FallbackComm
+    const MPI_Request = FallbackRequest
+    const MPI_COMM_WORLD = FallbackComm()
+else
+    # Use actual MPI types
+    const MPI_Comm = MPI.Comm
+    const MPI_Request = MPI.Request
+    const MPI_COMM_WORLD = MPI.COMM_WORLD
 end
 
 # Conditional METIS loading  
@@ -104,13 +109,13 @@ Parallel ParMETIS-based partitioner for large-scale problems.
 """
 struct ParMETISPartitioner <: AbstractPartitioner
     nparts::Int
-    comm::MPI.Comm
+    comm::MPI_Comm
     algorithm::Symbol             # :KWAY, :ADAPTIVE_REPART
     weights::Vector{Float64}      # Partition weight constraints
     ubvec::Vector{Float64}        # Load imbalance tolerance
     options::Vector{Int}          # ParMETIS options
     
-    function ParMETISPartitioner(nparts::Int, comm::MPI.Comm = MPI.COMM_WORLD;
+    function ParMETISPartitioner(nparts::Int, comm::MPI_Comm = MPI_COMM_WORLD;
                                algorithm::Symbol = :KWAY,
                                imbalance_tol::Float64 = 1.03,
                                options::Vector{Int} = Int[])
@@ -168,7 +173,7 @@ struct CommunicationPattern
     send_indices::Dict{Int, Vector{Int}}       # Local indices to send per rank
     recv_indices::Dict{Int, Vector{Int}}       # Local indices to receive per rank
     ghost_mapping::Dict{Int, GhostCell}        # Mapping local ghost → ghost info
-    requests::Vector{MPI.Request}              # Pre-allocated MPI requests
+    requests::Vector{MPI_Request}              # Pre-allocated MPI requests
 end
 
 """
@@ -176,7 +181,7 @@ end
 
 Distributed mesh with domain decomposition and ghost cells.
 """
-mutable struct DistributedMesh <: AbstractMesh
+mutable struct DistributedMesh{T,N} <: AbstractMesh{T,N}
     # Local mesh components
     local_cells::Vector{Cell}
     local_faces::Vector{Face}
@@ -194,7 +199,7 @@ mutable struct DistributedMesh <: AbstractMesh
     
     # Communication
     comm_pattern::CommunicationPattern
-    comm::MPI.Comm
+    comm::MPI_Comm
     
     # Load balancing
     cell_weights::Vector{Float64}             # Computational cost per cell
@@ -203,7 +208,7 @@ mutable struct DistributedMesh <: AbstractMesh
     
     function DistributedMesh(local_cells::Vector{Cell}, local_faces::Vector{Face},
                            local_nodes::Vector{Node}, partition_id::Int,
-                           comm::MPI.Comm = MPI.COMM_WORLD)
+                           comm::MPI_Comm = MPI_COMM_WORLD)
         
         # Initialize empty structures
         ghost_cells = GhostCell[]
@@ -215,7 +220,7 @@ mutable struct DistributedMesh <: AbstractMesh
         # Create placeholder communication pattern
         comm_pattern = CommunicationPattern(
             Int[], Int[], Dict{Int, Vector{Int}}(), Dict{Int, Vector{Int}}(),
-            Dict{Int, GhostCell}(), MPI.Request[]
+            Dict{Int, GhostCell}(), MPI_Request[]
         )
         
         # Initialize load balancing data
@@ -278,8 +283,8 @@ Partition mesh using parallel ParMETIS algorithm.
 """
 function partition_mesh(mesh::AbstractMesh, partitioner::ParMETISPartitioner)
     
-    rank = MPI.Comm_rank(partitioner.comm)
-    comm_size = MPI.Comm_size(partitioner.comm)
+    rank = MPI_Comm_rank(partitioner.comm)
+    comm_size = MPI_Comm_size(partitioner.comm)
     
     # For initial partitioning, we assume mesh is replicated on all processes
     # In practice, this would be optimized for memory efficiency
@@ -408,8 +413,8 @@ Set up communication patterns for ghost cell exchanges.
 """
 function setup_communication(distributed_mesh::DistributedMesh, ghost_layers::Int = 1)
     
-    rank = MPI.Comm_rank(distributed_mesh.comm)
-    comm_size = MPI.Comm_size(distributed_mesh.comm)
+    rank = MPI_Comm_rank(distributed_mesh.comm)
+    comm_size = MPI_Comm_size(distributed_mesh.comm)
     
     # Identify cells that need to be communicated
     send_cells = Dict{Int, Vector{Int}}()  # rank → local cell indices to send
@@ -461,7 +466,7 @@ function setup_communication(distributed_mesh::DistributedMesh, ghost_layers::In
     
     # Pre-allocate MPI requests
     max_requests = 2 * (length(send_ranks) + length(recv_ranks))
-    requests = Vector{MPI.Request}(undef, max_requests)
+    requests = Vector{MPI_Request}(undef, max_requests)
     
     # Update communication pattern
     distributed_mesh.comm_pattern = CommunicationPattern(
@@ -512,7 +517,7 @@ function exchange_ghost_data!(field_data::Vector{T},
     for send_rank in comm_pattern.send_ranks
         send_buffer = send_buffers[send_rank]
         comm_pattern.requests[request_idx] = MPI.Isend(send_buffer, send_rank,
-                                                      MPI.Comm_rank(comm), comm)
+                                                      MPI_Comm_rank(comm), comm)
         request_idx += 1
     end
     
@@ -544,8 +549,8 @@ Calculate partition quality metrics (load balance, communication cost).
 function calculate_partition_quality(distributed_mesh::DistributedMesh)
     
     comm = distributed_mesh.comm
-    rank = MPI.Comm_rank(comm)
-    comm_size = MPI.Comm_size(comm)
+    rank = MPI_Comm_rank(comm)
+    comm_size = MPI_Comm_size(comm)
     
     # Local computational load
     local_load = sum(distributed_mesh.cell_weights)
@@ -721,7 +726,7 @@ Migrate cells to new partitions according to load balancing decision.
 """
 function migrate_cells!(distributed_mesh::DistributedMesh, new_partition::Vector{Int})
     
-    rank = MPI.Comm_rank(distributed_mesh.comm)
+    rank = MPI_Comm_rank(distributed_mesh.comm)
     
     # Determine which cells to send/receive
     cells_to_send = Dict{Int, Vector{Int}}()    # rank → cell indices
@@ -791,8 +796,8 @@ function repartition_local(weighted_graph, partitioner::AbstractPartitioner,
     
     # Simple load balancing by moving overloaded cells
     comm = distributed_mesh.comm
-    rank = MPI.Comm_rank(comm)
-    comm_size = MPI.Comm_size(comm)
+    rank = MPI_Comm_rank(comm)
+    comm_size = MPI_Comm_size(comm)
     
     local_load = sum(distributed_mesh.cell_weights)
     all_loads = MPI.Allgather(local_load, comm)

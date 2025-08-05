@@ -10,7 +10,7 @@ import ..Numerics: ∇, Δ, ∂
 
 # Export enhanced mathematical operators (safe ones)
 export D, 𝕊, Ω  # Material derivative, strain rate, vorticity
-export @equation, @solver, @bc, @physics, @algorithm  # DSL macros
+export @equation, @solver, @bc, @physics, @algorithm, @fields  # DSL macros
 export φ, 𝐮, 𝐓  # Field creation functions
 export →, solve  # Arrow operator and solve function
 
@@ -538,6 +538,15 @@ macro algorithm(expr)
         # For now, just store the algorithm specification
         algorithm_spec = $(QuoteNode(expr))
         println("Algorithm defined: ", algorithm_spec)
+    end
+end
+
+macro fields(block)
+    quote
+        # Parse field definitions
+        field_defs = $(QuoteNode(block))
+        println("Fields defined: ", field_defs)
+        FieldSet(Dict{Symbol, Any}())
     end
 end
 

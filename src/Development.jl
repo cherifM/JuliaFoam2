@@ -72,7 +72,12 @@ function __init__()
             global _solver_dsl_solver = parent_module.SolverDSL.var"@solver"
             global _solver_dsl_physics = parent_module.SolverDSL.var"@physics" 
             global _solver_dsl_equation = parent_module.SolverDSL.var"@equation"
-            global _solver_dsl_algorithm = parent_module.SolverDSL.var"@algorithm"
+            # @algorithm might be in UnicodeDSL instead
+            if isdefined(parent_module.SolverDSL, Symbol("@algorithm"))
+                global _solver_dsl_algorithm = parent_module.SolverDSL.var"@algorithm"
+            elseif isdefined(parent_module, :UnicodeDSL) && isdefined(parent_module.UnicodeDSL, Symbol("@algorithm"))
+                global _solver_dsl_algorithm = parent_module.UnicodeDSL.var"@algorithm"
+            end
         end
         
         @info "CFD.Development module initialized successfully"

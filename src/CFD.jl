@@ -97,6 +97,10 @@ catch e
     HPC_MODULES_AVAILABLE[:ParallelLinearAlgebra] = false
 end
 
+# HPC Optimized Solvers
+include("HPC/HPCOptimizedSolvers.jl")
+using .HPCOptimizedSolvers: HPCOptimizedPISO, HPCOptimizedSIMPLE
+
 # Include workflow system
 include("Workflow/FVMWorkflow.jl")
 

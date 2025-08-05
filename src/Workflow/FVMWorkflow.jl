@@ -80,7 +80,12 @@ macro stage(name, block)
             $(esc(block))
         end)
         
-        push!(_workflow.stages, stage)
+        # Access _workflow from enclosing scope
+        if @isdefined(_workflow)
+            push!(_workflow.stages, stage)
+        else
+            error("@stage must be used inside @fvm_workflow")
+        end
     end
 end
 

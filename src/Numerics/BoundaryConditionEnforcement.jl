@@ -17,7 +17,6 @@ module BoundaryConditionEnforcement
 using ..CFDCore
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition
 using ..CFDCore: DirichletBC, NeumannBC, RobinBC
-using ..Physics.BoundaryConditions
 using LinearAlgebra
 using SparseArrays
 using StaticArrays

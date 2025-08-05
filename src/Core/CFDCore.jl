@@ -4,6 +4,7 @@ module CFDCore
 export AbstractMesh, AbstractField, AbstractBoundaryCondition, extract_scalar_component
 export StructuredMesh, UnstructuredMesh, Field, ScalarField, VectorField, TensorField
 export Cell, Face, Node, BoundaryCondition, DirichletBC, NeumannBC, RobinBC
+export FixedValueBC, ZeroGradientBC, MixedBC, InletOutletBC, TotalPressureBC
 
 # Mathematical Unicode symbols for enhanced readability
 # Type \phi<Tab> for φ, \rho<Tab> for ρ, \nu<Tab> for ν, etc.
@@ -281,16 +282,49 @@ end
 # Specific BC structs for type safety and clarity
 struct DirichletBC{T} <: AbstractBoundaryCondition
     value::T # Can be scalar, SVector, SMatrix, or a function returning these
+    time_dependence::Union{Function, Nothing}
+    space_dependence::Union{Function, Nothing}
+    
+    DirichletBC(value::T; time_dependence=nothing, space_dependence=nothing) where T = 
+        new{T}(value, time_dependence, space_dependence)
 end
 
 struct NeumannBC{T} <: AbstractBoundaryCondition 
     gradient::T # Typically zero for zeroGradient, or a specified scalar/vector gradient
+    time_dependence::Union{Function, Nothing}
+    space_dependence::Union{Function, Nothing}
+    
+    NeumannBC(gradient::T; time_dependence=nothing, space_dependence=nothing) where T = 
+        new{T}(gradient, time_dependence, space_dependence)
 end
 
 struct RobinBC{T_alpha, T_beta, T_gamma} <: AbstractBoundaryCondition
     α::T_alpha # Coefficient for the field value
     β::T_beta  # Coefficient for the normal gradient
     γ::T_gamma # Constant term or function
+end
+
+# Additional boundary condition types used in BoundaryConditionEnforcement
+struct FixedValueBC{T} <: AbstractBoundaryCondition
+    value::T
+end
+
+struct ZeroGradientBC <: AbstractBoundaryCondition
+end
+
+struct MixedBC{T} <: AbstractBoundaryCondition
+    value::T
+    gradient::T
+end
+
+struct InletOutletBC{T} <: AbstractBoundaryCondition
+    inlet_value::T
+    outlet_condition::Symbol  # :zeroGradient or similar
+end
+
+struct TotalPressureBC{T} <: AbstractBoundaryCondition
+    p0::T  # Total pressure
+    gamma::T  # Ratio of specific heats
 end
 
 # Field operations with broadcasting support

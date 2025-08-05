@@ -463,4 +463,27 @@ function read_mesh_manual(mesh_path::String)
     return nothing
 end
 
+"""
+    readFields(case_path::String, time_name::String, field_names::Vector{String})
+
+Read OpenFOAM fields from a case directory at a specific time.
+"""
+function readFields(case_path::String, time_name::String, field_names::Vector{String})
+    fields = Dict{String, Any}()
+    
+    for field_name in field_names
+        field_path = joinpath(case_path, time_name, field_name)
+        if isfile(field_path)
+            # Placeholder implementation - would parse OpenFOAM field format
+            @info "Reading field $field_name from $field_path"
+            # In a real implementation, this would parse the OpenFOAM field file
+            fields[field_name] = nothing
+        else
+            @warn "Field file not found: $field_path"
+        end
+    end
+    
+    return fields
+end
+
 end # module OpenFOAMIntegration

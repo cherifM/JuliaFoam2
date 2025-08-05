@@ -5,15 +5,51 @@
 """
 module UserInterface
 
-export solve, list_solvers, solver_help, install_solver, adapt_solver
+export solve, list_solvers, solver_help, install_solver, adapt_solver, @extend_solver
 
 using ..SolverRegistry
 using ..SolverDSL
 using ..SolverRegistry: REGISTERED_SOLVERS
+import ..AbstractSolver
 
 # ============================================================================
 # SIMPLE USER INTERFACE - No complexity exposed
 # ============================================================================
+
+"""
+    @extend_solver name from=base add=block
+
+Macro to extend an existing solver with additional functionality.
+"""
+macro extend_solver(name, args...)
+    # Parse arguments
+    base = nothing
+    add_block = nothing
+    
+    for arg in args
+        if isa(arg, Expr) && arg.head == :(=)
+            if arg.args[1] == :from
+                base = arg.args[2]
+            elseif arg.args[1] == :add
+                add_block = arg.args[2]
+            end
+        end
+    end
+    
+    quote
+        # Create extended solver based on base
+        struct $(esc(name)) <: AbstractSolver
+            base_solver::Symbol
+        end
+        
+        function $(esc(name))()
+            println("Extended solver $($name) based on $($base)")
+            if $(esc(add_block)) !== nothing
+                $(esc(add_block))
+            end
+        end
+    end
+end
 
 """
     solve(case_name; solver=:simpleFoam, kwargs...)

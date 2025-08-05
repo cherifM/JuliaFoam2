@@ -6,8 +6,8 @@ using LinearAlgebra
 using SparseArrays
 using Random
 
-# Import solve function from LinearSolvers
-using CFD.Solvers.LinearSolvers: solve
+# Import solve function from LinearSolvers with explicit qualification
+import CFD.Solvers.LinearSolvers
 
 # ============================================================================
 # Test Utilities
@@ -120,7 +120,7 @@ end
         
         # Test without preconditioner
         solver = PCG(tol=1e-6, maxiter=1000)
-        result = solve(solver, A, b)
+        result = LinearSolvers.solve(solver, A, b)
         @test result.converged
         @test norm(A * result.x - b) < 1e-5
         
@@ -151,7 +151,7 @@ end
         b = A * x_true
         
         solver = BiCGSTAB(tol=1e-6, maxiter=2000)
-        result = solve(solver, A, b)
+        result = LinearSolvers.solve(solver, A, b)
         @test result.converged
         @test norm(A * result.x - b) < 1e-5
     end
@@ -231,7 +231,7 @@ end
         # MatrixFreeAMG is experimental - skip detailed convergence tests
         solver = MatrixFreeAMG(tol=1e-2, maxiter=10, n_levels=2, verbose=false)
         try
-            result = solve(solver, operator, b, nothing, get_diagonal)
+            result = LinearSolvers.solve(solver, operator, b, nothing, get_diagonal)
             @test result.x isa Vector  # Just verify we get a result vector
             println("Matrix-free AMG completed (experimental)")
         catch e
@@ -334,7 +334,7 @@ if RUN_CFD_TESTS
         ]
         
         for (name, solver) in solvers
-            result = solve(solver, A, b)
+            result = LinearSolvers.solve(solver, A, b)
             @test result.converged
             println("  $name converged in $(result.iterations) iterations")
         end
@@ -364,7 +364,7 @@ if RUN_CFD_TESTS
         
         # Solve
         solver = GMRES(restart=50, preconditioner=ILUPreconditioner(A))
-        result = solve(solver, A, b)
+        result = LinearSolvers.solve(solver, A, b)
         @test result.converged
     end
 
@@ -379,7 +379,7 @@ if RUN_CFD_TESTS
         solver = BiCGSTAB(tol=1e-7, maxiter=n_points * 2, preconditioner=precond, verbose=false)
         
         println("  Solving 1D Conv-Diff ($n_points points, Pe_cell=$Pe_cell, ν=0.1) with BiCGSTAB+ILU...")
-        result = solve(solver, A, b)
+        result = LinearSolvers.solve(solver, A, b)
         
         @test result.converged
         if result.converged
@@ -516,7 +516,7 @@ end # if false
 #                 @info "GPUPCG not available, using regular PCG"
 #                 solver = PCG(tol=1e-6, preconditioner=:jacobi)
 #             end
-#             result = solve(solver, A_gpu, b)
+#             result = LinearSolvers.solve(solver, A_gpu, b)
 #             
 #             @test result.converged
 #             @test norm(Vector(A_gpu * CuVector(result.x) - b)) / norm(Vector(b)) < 1e-5

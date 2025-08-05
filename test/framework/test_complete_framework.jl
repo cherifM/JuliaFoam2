@@ -139,5 +139,6 @@ println("""
    CFD.@quick_solver MyTest "∂T/∂t = α∇²T"  # Create solver
    CFD.terminal()                        # Launch interactive terminal
 """)
+    end
 
 end # testset

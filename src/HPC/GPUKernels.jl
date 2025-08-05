@@ -40,7 +40,30 @@ export gpu_matrix_free_laplacian!, gpu_matrix_free_momentum!
 
 if KERNEL_ABSTRACTIONS_AVAILABLE
     using KernelAbstractions
+else
+    # Define a dummy @kernel macro when KernelAbstractions is not available
+    macro kernel(expr)
+        return quote
+            $(esc(expr))
+        end
+    end
     
+    # Define dummy macros for kernel abstractions
+    macro index(sym)
+        return 1
+    end
+    
+    macro Const(x)
+        return esc(x)
+    end
+end
+
+# Define AbstractGPUArray when CUDA is not available
+if !CUDA_AVAILABLE
+    abstract type AbstractGPUArray{T,N} <: AbstractArray{T,N} end
+end
+
+if KERNEL_ABSTRACTIONS_AVAILABLE
     """
     GPU kernel for field addition: w = α*u + β*v
     """

@@ -14,6 +14,9 @@ using LinearAlgebra
 using Statistics
 using Printf
 
+# Import AbstractSolver
+import ..AbstractSolver
+
 # ============================================================================
 # QUICK SOLVER CREATION - For rapid prototyping
 # ============================================================================

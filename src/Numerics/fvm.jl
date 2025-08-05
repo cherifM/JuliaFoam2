@@ -3,7 +3,7 @@
 
 module fvm
 
-export laplacian, div, grad, solve, relax!
+export laplacian, div, grad, solve, relax!, convection
 
 using ...CFDCore: AbstractMesh, ScalarField, VectorField, Field, AbstractBoundaryCondition, DirichletBC, NeumannBC
 using LinearAlgebra
@@ -371,6 +371,69 @@ function solve(fv_matrix::FvMatrix; phi_old::Union{Vector, Nothing}=nothing, alp
     else
         return fv_matrix.A \ fv_matrix.b
     end
+end
+
+"""
+    convection(U::VectorField, phi::ScalarField; scheme::Symbol=:upwind, current_time::Float64=0.0)
+
+Construct matrix for convection term: ∇·(φU) where U is the velocity field.
+This is a convenience function that computes face fluxes from the velocity field
+and then calls div.
+"""
+function convection(U::Field{<:SVector,N,M}, phi::ScalarField; scheme::Symbol=:upwind, current_time::Float64=0.0) where {N,M}
+    mesh = phi.mesh
+    
+    # Create face flux field from velocity field
+    num_faces = length(mesh.faces)
+    flux_data = zeros(num_faces)
+    
+    for (face_idx, face) in enumerate(mesh.faces)
+        owner = face.owner
+        
+        # Simple interpolation - use owner cell velocity
+        U_face = U.data[owner]
+        
+        # Face flux = U_face · S_f (where S_f is face area vector)
+        S_f = face.normal * face.area
+        flux_data[face_idx] = dot(U_face, S_f)
+    end
+    
+    # Create flux field
+    flux_field = ScalarField(:flux, mesh, flux_data, Dict{String, AbstractBoundaryCondition}())
+    
+    # Call div with the flux field
+    return div(flux_field, phi; scheme=scheme, current_time=current_time)
+end
+
+"""
+    laplacian(gamma_field::ScalarField, phi_field::ScalarField; current_time::Float64=0.0, use_non_orthogonal_correction::Bool=false)
+
+Overload for variable diffusion coefficient (field-based gamma).
+"""
+function laplacian(gamma_field::ScalarField, phi_field::ScalarField; current_time::Float64=0.0, use_non_orthogonal_correction::Bool=false)
+    # For now, use cell-averaged gamma
+    gamma_avg = sum(gamma_field.data) / length(gamma_field.data)
+    return laplacian(gamma_avg, phi_field; current_time=current_time, use_non_orthogonal_correction=use_non_orthogonal_correction)
+end
+
+"""
+    grad(phi_field::ScalarField; current_time::Float64=0.0)
+
+Construct matrix for gradient operator in FVM context.
+Note: In FVM, gradients are typically computed explicitly using cell values,
+but this provides an implicit formulation for special cases.
+"""
+function grad(phi_field::ScalarField; current_time::Float64=0.0)
+    mesh = phi_field.mesh
+    num_cells = length(mesh.cells)
+    
+    # For FVM, gradient is typically computed explicitly
+    # This is a placeholder that returns identity matrix for now
+    # In practice, gradient computation would be more complex
+    A = spdiagm(ones(num_cells))
+    b = zeros(num_cells)
+    
+    return FvMatrix(A, b)
 end
 
 end # module fvm

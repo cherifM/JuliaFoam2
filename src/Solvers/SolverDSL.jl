@@ -14,10 +14,24 @@ macro solver(name, block)
     end
 end
 
-macro physics(type)
-    quote
-        # Placeholder for physics definition
-        physics_type = $(esc(type))
+macro physics(args...)
+    if length(args) == 1
+        # Original single argument form
+        quote
+            # Placeholder for physics definition
+            physics_type = $(esc(args[1]))
+        end
+    elseif length(args) == 2
+        # New two argument form (name, block)
+        name = args[1]
+        block = args[2]
+        quote
+            # Placeholder for physics definition with name and block
+            physics_type = $(esc(name))
+            $(esc(block))
+        end
+    else
+        error("@physics expects 1 or 2 arguments, got $(length(args))")
     end
 end
 

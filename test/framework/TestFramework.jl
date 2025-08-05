@@ -410,7 +410,7 @@ Create detailed test report in markdown format.
 function create_test_report(suite::TestSuite, filename::String)
     open(filename, "w") do f
         println(f, "# Test Report: $(suite.name)")
-        println(f, "Generated: $(Dates.format(now(), \"yyyy-mm-dd HH:MM:SS\"))")
+        println(f, "Generated: $(Dates.format(now(), "yyyy-mm-dd HH:MM:SS"))")
         println(f, "")
         
         total_tests = length(suite.results)

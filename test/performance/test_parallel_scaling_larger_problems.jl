@@ -8,6 +8,9 @@ using Test
 using LinearAlgebra
 using StaticArrays
 
+# Explicitly import PISO from CFD
+import CFD: PISO
+
 println("🚀 Parallel Scaling Tests on Larger Problems")
 println("=" ^ 70)
 

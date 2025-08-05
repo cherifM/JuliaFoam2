@@ -25,7 +25,7 @@ catch
 end
 
 # Standard dependencies
-using StaticArrays, LinearAlgebra
+using StaticArrays, LinearAlgebra, SparseArrays
 using ..CFDCore: AbstractMesh, ScalarField, VectorField, Face, Cell
 
 # Conditional timing support
@@ -44,6 +44,18 @@ const BENCHMARKING_AVAILABLE = try
 catch
     @warn "BenchmarkTools not available, benchmarking disabled"
     false
+end
+
+# Define dummy @btime macro when BenchmarkTools is not available
+if !BENCHMARKING_AVAILABLE
+    macro btime(expr)
+        # Remove any $ interpolation from the expression
+        cleaned_expr = Meta.isexpr(expr, :$) ? expr.args[1] : expr
+        return quote
+            $(esc(cleaned_expr))
+            println("Benchmarking disabled - install BenchmarkTools.jl")
+        end
+    end
 end
 
 export simd_gradient!, simd_divergence!, simd_laplacian!
@@ -571,11 +583,11 @@ function benchmark_simd_operations(mesh_size::Int)
     
     # Benchmark gradient calculation
     print("  SIMD Gradient: ")
-    @btime simd_gradient!($grad_φ, $φ, $mesh)
+    @btime simd_gradient!(grad_φ, φ, mesh)
     
     # Benchmark divergence calculation  
     print("  SIMD Divergence: ")
-    @btime simd_divergence!($div_U, $U, $mesh)
+    @btime simd_divergence!(div_U, U, mesh)
     
     # Benchmark turbulent viscosity
     k = abs.(randn(mesh_size))
@@ -583,7 +595,7 @@ function benchmark_simd_operations(mesh_size::Int)
     νt = zeros(mesh_size)
     
     print("  SIMD Turbulent Viscosity: ")
-    @btime simd_turbulent_viscosity!($νt, $k, $ε)
+    @btime simd_turbulent_viscosity!(νt, k, ε)
     
     # Benchmark linear algebra operations
     A = sprandn(mesh_size, mesh_size, 0.01)
@@ -591,10 +603,10 @@ function benchmark_simd_operations(mesh_size::Int)
     y = zeros(mesh_size)
     
     print("  SIMD SpMV: ")
-    @btime simd_sparse_matvec!($y, $A, $x)
+    @btime simd_sparse_matvec!(y, A, x)
     
     print("  SIMD Dot Product: ")
-    @btime simd_dot($x, $y)
+    @btime simd_dot(x, y)
     
     return nothing
 end
