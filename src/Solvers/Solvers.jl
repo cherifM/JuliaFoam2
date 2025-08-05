@@ -71,6 +71,10 @@ using .RhieChowInterpolation
 include("incompressibleSolvers.jl")
 using .IncompressibleSolvers
 
+# Re-export IncompressibleSolvers functions for user access
+export solve_piso_step!, solve_simple!, PISOSettings, SIMPLESettings
+export compute_H_U!, compute_face_volumetric_fluxes!
+
 # Include improved SIMPLE solver with Rhie-Chow
 include("improved_simple.jl")
 

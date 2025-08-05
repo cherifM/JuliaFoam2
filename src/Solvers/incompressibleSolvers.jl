@@ -846,7 +846,8 @@ function apply_rhie_chow_correction!(face_flux_data::Vector{Float64}, p_field::S
     end
 end
 
-# Export the main solver functions
+# Export the main solver functions and helper functions
 export solve_piso_step!, solve_simple!, PISOSettings, SIMPLESettings, solve!
+export compute_H_U!, compute_face_volumetric_fluxes!
 
 end # End module IncompressibleSolvers

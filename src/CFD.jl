@@ -24,6 +24,10 @@ export terminal
 # Core solver types that tests expect to be available
 export PISO, SIMPLE, PIMPLE, PCG, BiCGSTAB, GMRES, AMG
 
+# IncompressibleSolvers exports - main solver functions
+export solve_piso_step!, solve_simple!, PISOSettings, SIMPLESettings
+export compute_H_U!, compute_face_volumetric_fluxes!
+
 # Additional convenience exports
 export available_solvers, suggest_solver
 
